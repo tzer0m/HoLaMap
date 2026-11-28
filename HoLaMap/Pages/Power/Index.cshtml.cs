@@ -1,23 +1,21 @@
-using HoLaMap.Data;
 using HoLaMap.Models;
 using HoLaMap.Power;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace HoLaMap.Pages.Power
 {
     /// <summary>
-    /// Shows whether each machine is up, with buttons to wake it, put it to sleep or power it off.
+    /// Shows whether each machine is up, with buttons to wake it, put it to sleep or power it off. It keeps working from a snapshot while the database is down.
     /// </summary>
-    /// <param name="context">The database context.</param>
+    /// <param name="store">The machines, from the database or its snapshot.</param>
     /// <param name="options">The power settings.</param>
     /// <param name="statusService">The status service.</param>
     /// <param name="wakeService">The wake on LAN service.</param>
     /// <param name="actionService">The Semaphore power service.</param>
     /// <param name="logger">The logger.</param>
-    public class IndexModel(HoLaMapContext context, IOptions<PowerOptions> options, PowerStatusService statusService, WakeOnLanService wakeService, PowerActionService actionService, ILogger<IndexModel> logger) : PageModel
+    public class IndexModel(PowerMachineStore store, IOptions<PowerOptions> options, PowerStatusService statusService, WakeOnLanService wakeService, PowerActionService actionService, ILogger<IndexModel> logger) : PageModel
     {
         /// <summary>
         /// The machines on the page, by name.
@@ -28,6 +26,16 @@ namespace HoLaMap.Pages.Power
         /// How often the page refreshes each machine's status, in milliseconds.
         /// </summary>
         public int RefreshIntervalMs { get; private set; }
+
+        /// <summary>
+        /// Whether the database couldn't be reached, so the machines come from the snapshot and can't be edited.
+        /// </summary>
+        public bool Offline { get; private set; }
+
+        /// <summary>
+        /// When the snapshot was saved, in local time, when it's being used.
+        /// </summary>
+        public DateTime? SavedAt { get; private set; }
 
         /// <summary>
         /// The message from the last action, when the page was posted without script.
@@ -41,7 +49,10 @@ namespace HoLaMap.Pages.Power
         /// <returns>A task that completes when the machines have loaded.</returns>
         public async Task OnGetAsync()
         {
-            Machines = await context.Devices.Where(device => device.PowerControl).OrderBy(device => device.Name).ToListAsync();
+            PowerMachineList list = await store.LoadAsync();
+            Machines = list.Machines;
+            Offline = list.Offline;
+            SavedAt = list.SavedAt?.ToLocalTime();
             RefreshIntervalMs = options.Value.RefreshIntervalMs;
         }
 
@@ -51,8 +62,8 @@ namespace HoLaMap.Pages.Power
         /// <returns>The statuses as JSON.</returns>
         public async Task<IActionResult> OnGetStatusAsync()
         {
-            List<Device> devices = await context.Devices.Where(device => device.PowerControl).ToListAsync();
-            return new JsonResult(await statusService.CheckAllAsync(devices));
+            PowerMachineList list = await store.LoadAsync();
+            return new JsonResult(await statusService.CheckAllAsync(list.Machines));
         }
 
         /// <summary>
@@ -62,7 +73,7 @@ namespace HoLaMap.Pages.Power
         /// <returns>The message as JSON, or a redirect back to the page.</returns>
         public async Task<IActionResult> OnPostWakeAsync(int id)
         {
-            Device? device = await context.Devices.FirstOrDefaultAsync(device => device.Id == id && device.PowerControl);
+            Device? device = (await store.LoadAsync()).Machines.FirstOrDefault(device => device.Id == id);
             if (device == null)
             {
                 return NotFound();
@@ -100,7 +111,7 @@ namespace HoLaMap.Pages.Power
         /// <returns>The message as JSON, or a redirect back to the page.</returns>
         private async Task<IActionResult> RunAsync(int id, PowerAction action)
         {
-            Device? device = await context.Devices.FirstOrDefaultAsync(device => device.Id == id && device.PowerControl);
+            Device? device = (await store.LoadAsync()).Machines.FirstOrDefault(device => device.Id == id);
             if (device == null)
             {
                 return NotFound();

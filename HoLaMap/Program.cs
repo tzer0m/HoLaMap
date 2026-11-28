@@ -42,6 +42,7 @@ builder.Services.Configure<SemaphoreOptions>(builder.Configuration.GetSection("S
 builder.Services.AddHttpClient<SemaphoreSyncService>();
 builder.Services.AddHostedService<SemaphoreSyncWorker>();
 builder.Services.Configure<PowerOptions>(builder.Configuration.GetSection("Power"));
+builder.Services.AddSingleton<PowerMachineStore>();
 builder.Services.AddScoped<PowerStatusService>();
 builder.Services.AddScoped<WakeOnLanService>();
 builder.Services.AddHttpClient<PowerActionService>();

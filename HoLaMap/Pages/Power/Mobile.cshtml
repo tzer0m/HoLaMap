@@ -21,6 +21,10 @@
         <h1>Power</h1>
     </header>
     <p id="power-message" class="power-message" hidden></p>
+    @if (Model.Offline)
+    {
+        <p class="power-offline">@(Model.SavedAt == null ? "The database can't be reached and there's no saved list of machines yet." : $"Database unreachable, using the list saved {Model.SavedAt:ddd d MMM HH:mm}.")</p>
+    }
     @if (Model.Machines.Count == 0)
     {
         <p class="empty">No machines on the Power page yet.</p>

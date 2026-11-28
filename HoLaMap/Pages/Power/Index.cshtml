@@ -6,10 +6,18 @@
 
 <header class="page-header">
     <h1>Power</h1>
-    <a class="button" asp-page="Edit">Add Machine</a>
+    @if (!Model.Offline)
+    {
+        <a class="button" asp-page="Edit">Add Machine</a>
+    }
 </header>
 
 <p id="power-message" class="power-message" hidden="@(Model.Message == null)">@Model.Message</p>
+
+@if (Model.Offline)
+{
+    <p class="power-offline">@(Model.SavedAt == null ? "The database can't be reached and there's no saved list of machines yet." : $"The database can't be reached, so these are the machines as saved at {Model.SavedAt:ddd d MMM HH:mm}. They can be woken but not edited until it's back.")</p>
+}
 
 @if (Model.Machines.Count == 0)
 {
@@ -59,7 +67,12 @@ else
                             }
                         </div>
                     </td>
-                    <td><a class="button button-secondary" asp-page="Edit" asp-route-id="@device.Id">Edit</a></td>
+                    <td>
+                        @if (!Model.Offline)
+                        {
+                            <a class="button button-secondary" asp-page="Edit" asp-route-id="@device.Id">Edit</a>
+                        }
+                    </td>
                 </tr>
             }
         </tbody>

@@ -1,6 +1,22 @@
-﻿@inject HoLaMapContext Database
+﻿@using HoLaMap.Power
+@using Microsoft.EntityFrameworkCore
+@inject HoLaMapContext Database
+@inject PowerMachineStore PowerStore
 @{
-    int actionCount = Database.ActionItems.Count(item => !item.Dismissed);
+    // The badge is skipped rather than failing the page when the database (on Robert) is down, so the Power page still loads.
+    int actionCount = 0;
+    if (!PowerStore.DatabaseDown)
+    {
+        try
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));
+            actionCount = await Database.ActionItems.CountAsync(item => !item.Dismissed, timeout.Token);
+        }
+        catch (Exception)
+        {
+            PowerStore.MarkDown();
+        }
+    }
     string page = ViewContext.RouteData.Values["page"] as string ?? string.Empty;
     string[] managed = ["/Floorplan/", "/Racks/", "/Devices/", "/Links/", "/Services/", "/Domains/"];
     bool managing = managed.Any(prefix => page.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
