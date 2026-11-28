@@ -1,0 +1,70 @@
+@page
+@model HoLaMap.Pages.Power.MobileModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>Power</title>
+    <link rel="manifest" href="~/power/power.webmanifest" asp-append-version="true" />
+    <link rel="icon" href="~/favicon.ico" asp-append-version="true" />
+    <link rel="apple-touch-icon" href="~/power/apple-touch-icon.png" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="power-mobile">
+    <header class="power-mobile-header">
+        <img src="~/logo.png" alt="" asp-append-version="true" />
+        <h1>Power</h1>
+    </header>
+    <p id="power-message" class="power-message" hidden></p>
+    @if (Model.Machines.Count == 0)
+    {
+        <p class="empty">No machines on the Power page yet.</p>
+    }
+    else
+    {
+        <div class="power-list" data-status-url="@Url.Page("Index", "Status")" data-refresh="@Model.RefreshIntervalMs">
+            @foreach (Device device in Model.Machines)
+            {
+                bool canWake = !string.IsNullOrWhiteSpace(device.WakeInterface);
+                bool canSleep = !string.IsNullOrWhiteSpace(device.SemaphoreHost) && device.CanSleep;
+                bool canPowerOff = !string.IsNullOrWhiteSpace(device.SemaphoreHost) && device.CanPowerOff;
+                <section class="power-card" data-id="@device.Id">
+                    <div class="power-card-header">
+                        <span class="power-card-name">@device.Name</span>
+                        <span class="power-status">Checking</span>
+                    </div>
+                    @if (canWake || canSleep || canPowerOff)
+                    {
+                        <div class="power-card-actions">
+                            @if (canWake)
+                            {
+                                <form method="post" asp-page="Index" asp-page-handler="Wake" asp-route-id="@device.Id">
+                                    <button type="submit" class="button power-wake" disabled>Wake</button>
+                                </form>
+                            }
+                            @if (canSleep)
+                            {
+                                <form method="post" asp-page="Index" asp-page-handler="Sleep" asp-route-id="@device.Id">
+                                    <button type="submit" class="button button-secondary power-down" disabled data-confirm="Put @device.Name to sleep?">Sleep</button>
+                                </form>
+                            }
+                            @if (canPowerOff)
+                            {
+                                <form method="post" asp-page="Index" asp-page-handler="PowerOff" asp-route-id="@device.Id">
+                                    <button type="submit" class="button button-danger power-down" disabled data-confirm="Power off @device.Name?">Power Off</button>
+                                </form>
+                            }
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    }
+    <script src="~/js/power.js" asp-append-version="true"></script>
+</body>
+</html>

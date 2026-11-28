@@ -1975,3 +1975,77 @@ body:has(.map-layout) .details::-webkit-scrollbar {
     color: #9aa3b5;
     font-size: 0.85rem;
 }
+
+/* Power (mobile): the phone-sized, installable list of machines. */
+.power-mobile {
+    padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+
+.power-mobile-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.power-mobile-header img {
+    width: 32px;
+    height: 32px;
+}
+
+.power-mobile-header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+}
+
+.power-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.power-card {
+    padding: 12px;
+    border: 1px solid #2a2f3a;
+    border-radius: 8px;
+    background: #0d0f14;
+}
+
+.power-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.power-card-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 1.1rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.power-card-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.power-card-actions form {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.power-card-actions .button {
+    width: 100%;
+    padding: 12px 8px;
+    font-size: 1rem;
+}
+
+.power-card-actions .button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}

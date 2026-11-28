@@ -1,5 +1,5 @@
 (function () {
-    const table = document.querySelector('.power-table');
+    const table = document.querySelector('[data-status-url]');
     const message = document.getElementById('power-message');
     if (!table) {
         return;
@@ -16,7 +16,7 @@
             const response = await fetch(table.dataset.statusUrl);
             const statuses = await response.json();
             statuses.forEach(status => {
-                const row = table.querySelector(`tr[data-id="${status.id}"]`);
+                const row = table.querySelector(`[data-id="${status.id}"]`);
                 if (!row) {
                     return;
                 }
@@ -53,7 +53,7 @@
     table.addEventListener('submit', async event => {
         event.preventDefault();
         const button = event.submitter;
-        const row = button.closest('tr');
+        const row = button.closest('[data-id]');
         row.querySelectorAll('button').forEach(item => item.disabled = true);
         try {
             const response = await fetch(event.target.action, { method: 'POST', body: new FormData(event.target), headers: { 'X-Requested-With': 'fetch' } });
