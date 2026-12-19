@@ -59,5 +59,20 @@ namespace HoLaMap.Models
         /// Gets or sets the ports it listens on, as its host last reported them, so a tunnel's route can be matched to it.
         /// </summary>
         public List<int> Ports { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the GitHub repo it's deployed from, like https://github.com/tzer0m/HoLaMap, as its host's runners last reported.
+        /// </summary>
+        public string? Repository { get; set; }
+
+        /// <summary>
+        /// Gets or sets the identifier of the runner service that deploys it.
+        /// </summary>
+        public int? DeployedById { get; set; }
+
+        /// <summary>
+        /// Gets or sets the runner service that deploys it.
+        /// </summary>
+        public Service? DeployedBy { get; set; }
     }
 }

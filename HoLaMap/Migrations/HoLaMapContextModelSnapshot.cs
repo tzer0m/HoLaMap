@@ -224,6 +224,9 @@ namespace HoLaMap.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("text");
 
+                    b.Property<bool>("PoEInjector")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("PoESplitter")
                         .HasColumnType("boolean");
 
@@ -552,6 +555,9 @@ namespace HoLaMap.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("DeployedById")
+                        .HasColumnType("integer");
+
                     b.Property<int?>("DeviceId")
                         .HasColumnType("integer");
 
@@ -576,11 +582,16 @@ namespace HoLaMap.Migrations
                         .IsRequired()
                         .HasColumnType("integer[]");
 
+                    b.Property<string>("Repository")
+                        .HasColumnType("text");
+
                     b.Property<string>("Source")
                         .IsRequired()
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DeployedById");
 
                     b.HasIndex("DeviceId", "Kind", "Group", "Name")
                         .IsUnique();
@@ -950,10 +961,17 @@ namespace HoLaMap.Migrations
 
             modelBuilder.Entity("HoLaMap.Models.Service", b =>
                 {
+                    b.HasOne("HoLaMap.Models.Service", "DeployedBy")
+                        .WithMany()
+                        .HasForeignKey("DeployedById")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("HoLaMap.Models.Device", "Device")
                         .WithMany("Services")
                         .HasForeignKey("DeviceId")
                         .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("DeployedBy");
 
                     b.Navigation("Device");
                 });

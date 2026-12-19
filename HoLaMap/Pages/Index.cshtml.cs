@@ -38,6 +38,33 @@ namespace HoLaMap.Pages
                 return NotFound();
             }
             link.PoESplitter = !link.PoESplitter;
+            // A splitter and an injector sit in the same spot, so a link has one or the other.
+            if (link.PoESplitter)
+            {
+                link.PoEInjector = false;
+            }
+            await context.SaveChangesAsync();
+            return new OkResult();
+        }
+
+        /// <summary>
+        /// Turns the PoE injector on a link on or off, from the map's details box.
+        /// </summary>
+        /// <param name="id">The link ID.</param>
+        /// <returns>OK, or not found if the link has gone.</returns>
+        public async Task<IActionResult> OnPostInjectorAsync(int id)
+        {
+            Link? link = await context.Links.FirstOrDefaultAsync(item => item.Id == id);
+            if (link == null)
+            {
+                return NotFound();
+            }
+            link.PoEInjector = !link.PoEInjector;
+            // A splitter and an injector sit in the same spot, so a link has one or the other.
+            if (link.PoEInjector)
+            {
+                link.PoESplitter = false;
+            }
             await context.SaveChangesAsync();
             return new OkResult();
         }
@@ -196,7 +223,7 @@ namespace HoLaMap.Pages
         private static GraphHost ToHost(string id, string label, bool online, List<Service> services)
         {
             Dictionary<(ServiceKind, string?), DateTime?> latest = services.Where(service => service.Source == ServiceSource.Synced).GroupBy(ReportOf).ToDictionary(group => group.Key, group => group.Max(service => service.LastSeen));
-            return new GraphHost { Id = id, Label = label, Online = online, Services = [.. services.OrderBy(service => service.Name).Select(service => new GraphService { Id = $"s{service.Id}", Label = DisplayName(service), Name = service.Name, Kind = service.Kind.ToString(), Category = service.Category.ToString(), Manual = service.Source == ServiceSource.Manual, Mine = service.Mine, Group = GroupName(service.Group), Online = service.Source == ServiceSource.Manual || service.LastSeen == latest.GetValueOrDefault(ReportOf(service)), LastSeen = service.LastSeen == null ? string.Empty : Time(service.LastSeen.Value) })] };
+            return new GraphHost { Id = id, Label = label, Online = online, Services = [.. services.OrderBy(service => service.Name).Select(service => new GraphService { Id = $"s{service.Id}", Label = DisplayName(service), Name = service.Name, Kind = service.Kind.ToString(), Category = service.Category.ToString(), Manual = service.Source == ServiceSource.Manual, Mine = service.Mine, Group = GroupName(service.Group), Online = service.Source == ServiceSource.Manual || service.LastSeen == latest.GetValueOrDefault(ReportOf(service)), LastSeen = service.LastSeen == null ? string.Empty : Time(service.LastSeen.Value), Repository = service.Repository ?? string.Empty, DeployedBy = service.DeployedById == null ? string.Empty : $"s{service.DeployedById}" })] };
         }
 
         /// <summary>
@@ -293,7 +320,7 @@ namespace HoLaMap.Pages
         /// <returns>The edge.</returns>
         private static GraphEdge ToEdge(Link link, DateTime onlineSince)
         {
-            return new GraphEdge { Id = $"l{link.Id}", Source = $"d{link.FromPort.DeviceId}", Target = $"d{link.ToDeviceId}", SourcePort = $"p{link.FromPortId}", TargetPort = link.ToPortId != null ? $"p{link.ToPortId}" : string.Empty, Label = link.ToPort == null ? $"{link.FromPort.Index}" : $"{link.FromPort.Index} → {link.ToPort.Index}", Style = PortStyle.Class(link.FromPort), Manual = link.Source == LinkSource.Manual, PoE = PortStyle.IsPoE(link.FromPort), Splitter = link.PoESplitter, Notes = link.Notes ?? string.Empty, Online = link.ToDevice.LastSeen >= onlineSince && (link.FromPort.Up || link.FromPort.DeviceId == link.ToDeviceId), Detail = string.Join(" · ", new[] { PortStyle.Tooltip(link.FromPort), link.PoESplitter ? "PoE Splitter" : null, link.Notes }.Where(part => !string.IsNullOrEmpty(part))) };
+            return new GraphEdge { Id = $"l{link.Id}", Source = $"d{link.FromPort.DeviceId}", Target = $"d{link.ToDeviceId}", SourcePort = $"p{link.FromPortId}", TargetPort = link.ToPortId != null ? $"p{link.ToPortId}" : string.Empty, Label = link.ToPort == null ? $"{link.FromPort.Index}" : $"{link.FromPort.Index} → {link.ToPort.Index}", Style = PortStyle.Class(link.FromPort), Manual = link.Source == LinkSource.Manual, PoE = PortStyle.IsPoE(link.FromPort), Splitter = link.PoESplitter, Injector = link.PoEInjector, Notes = link.Notes ?? string.Empty, Online = link.ToDevice.LastSeen >= onlineSince && (link.FromPort.Up || link.FromPort.DeviceId == link.ToDeviceId), Detail = string.Join(" · ", new[] { PortStyle.Tooltip(link.FromPort), link.PoESplitter ? "PoE Splitter" : null, link.PoEInjector ? "PoE Injector" : null, link.Notes }.Where(part => !string.IsNullOrEmpty(part))) };
         }
 
         /// <summary>

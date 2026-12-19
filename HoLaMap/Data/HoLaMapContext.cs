@@ -138,6 +138,7 @@ namespace HoLaMap.Data
             modelBuilder.Entity<Device>().HasOne(device => device.Room).WithMany(room => room.Devices).HasForeignKey(device => device.RoomId).OnDelete(DeleteBehavior.SetNull);
             modelBuilder.Entity<Service>().HasOne(service => service.Device).WithMany(device => device.Services).HasForeignKey(service => service.DeviceId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<Service>().HasIndex(service => new { service.DeviceId, service.Kind, service.Group, service.Name }).IsUnique();
+            modelBuilder.Entity<Service>().HasOne(service => service.DeployedBy).WithMany().HasForeignKey(service => service.DeployedById).OnDelete(DeleteBehavior.SetNull);
             modelBuilder.Entity<Service>().Property(service => service.Kind).HasConversion<string>();
             modelBuilder.Entity<Service>().Property(service => service.Source).HasConversion<string>();
             modelBuilder.Entity<Service>().Property(service => service.Category).HasConversion<string>();

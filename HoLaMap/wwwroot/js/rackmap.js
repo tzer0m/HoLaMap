@@ -109,7 +109,7 @@ window.RackMap = (function () {
         return path;
     };
 
-    // A PoE splitter sits inline near the end of a cable. The cable carries PoE up to it and plain Ethernet after it.
+    // A PoE splitter or injector sits inline near the end of a cable. A splitter takes the power off, so the cable carries PoE up to it and plain Ethernet after it; an injector puts it on, so it's the other way round.
     const splitAt = (points, distance) => {
         let remaining = distance;
         for (let i = points.length - 1; i > 0; i--) {
@@ -125,15 +125,15 @@ window.RackMap = (function () {
         return null;
     };
     const pathLength = points => points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
-    const drawSplitter = (at, vertical, colour, parent) => {
+    const drawSplitter = (at, vertical, colour, parent, title) => {
         const group = create('g', { class: 'poe-splitter', transform: `translate(${at.x}, ${at.y})` }, parent);
         create('rect', { x: vertical ? -7 : -9, y: vertical ? -9 : -7, width: vertical ? 14 : 18, height: vertical ? 18 : 14, rx: 4, fill: colour }, group);
         create('polygon', { points: '1.5,-6 -3.5,1 -0.5,1 -1.5,6 3.5,-1 0.5,-1' }, group);
-        create('title', {}, group).textContent = 'PoE Splitter';
+        create('title', {}, group).textContent = title;
     };
-    // Draws a cable's line, split at its PoE splitter when it has one: full colour with the zigzag up to the splitter, the plain darker shade after it.
+    // Draws a cable's line, split at its PoE splitter or injector when it has one: full colour with the zigzag on the powered side, the plain darker shade on the other.
     const drawLine = (edge, clean, lineClass, parent, splitterAtEnd) => {
-        const split = edge.splitter && splitterAtEnd !== null ? splitAt(splitterAtEnd ? clean : [...clean].reverse(), Math.min(40, pathLength(clean) * 0.3)) : null;
+        const split = (edge.splitter || edge.injector) && splitterAtEnd !== null ? splitAt(splitterAtEnd ? clean : [...clean].reverse(), Math.min(40, pathLength(clean) * 0.3)) : null;
         if (edge.wireless) {
             create('path', { d: wavePath(clean), class: `${lineClass} wireless`, stroke: colours.wifi }, parent);
             return;
@@ -142,9 +142,13 @@ window.RackMap = (function () {
             create('path', { d: edge.poE && !edge.back ? zigzagPath(clean) : roundedPath(clean), class: lineClass, stroke: cableColour(edge) }, parent);
             return;
         }
-        create('path', { d: edge.back ? roundedPath(split.before) : zigzagPath(split.before), class: lineClass, stroke: colours[edge.style] ?? '#7b8794' }, parent);
-        create('path', { d: roundedPath(split.after), class: lineClass, stroke: cableColour({ ...edge, poE: false }) }, parent);
-        drawSplitter(split.at, split.vertical, colours[edge.style] ?? '#7b8794', parent);
+        // A splitter has the power before it and plain Ethernet after; an injector is the other way round.
+        const powered = { d: points => edge.back ? roundedPath(points) : zigzagPath(points), stroke: colours[edge.style] ?? '#7b8794' };
+        const plain = { d: roundedPath, stroke: cableColour({ ...edge, poE: false }) };
+        const [before, after] = edge.injector ? [plain, powered] : [powered, plain];
+        create('path', { d: before.d(split.before), class: lineClass, stroke: before.stroke }, parent);
+        create('path', { d: after.d(split.after), class: lineClass, stroke: after.stroke }, parent);
+        drawSplitter(split.at, split.vertical, colours[edge.style] ?? '#7b8794', parent, edge.injector ? 'PoE Injector' : 'PoE Splitter');
     };
 
     // Gives each interval the lowest track no overlapping interval already holds, shortest first so short runs stay close in.
@@ -192,11 +196,14 @@ window.RackMap = (function () {
         boxes.className = 'legend';
         const styles = new Set([...cables.map(cable => cable.edge.style), ...devices.filter(node => node.kind !== 'patch').flatMap(node => node.ports.map(port => port.style))]);
         [['port-1000', '1 Gbps'], ['port-100', '100 Mbps'], ['port-10', '10 Mbps'], ['port-wan', 'WAN'], ['port-down', 'Down'], ['patch', 'Patch Cable']].filter(([style]) => styles.has(style)).forEach(([style, text]) => keyItem(lines, keySwatch(colours[style]), text));
-        if (cables.some(cable => cable.edge.poE)) {
+        if (cables.some(cable => cable.edge.poE || cable.edge.injector)) {
             keyItem(lines, keySvg('<polyline points="0,5 3,2 6,8 9,2 12,8 15,2 18,5" />', 'swatch-zigzag'), 'PoE');
         }
         if (cables.some(cable => cable.edge.splitter)) {
             keyItem(lines, keySvg('<rect x="4" y="0" width="10" height="10" rx="3" fill="#b0b4bc" /><polygon points="10,1.5 6.5,5.5 8.5,5.5 7.5,8.5 11.5,4.5 9.5,4.5" fill="#1b1f27" />', 'swatch-splitter'), 'PoE Splitter');
+        }
+        if (cables.some(cable => cable.edge.injector)) {
+            keyItem(lines, keySvg('<rect x="4" y="0" width="10" height="10" rx="3" fill="#b0b4bc" /><polygon points="10,1.5 6.5,5.5 8.5,5.5 7.5,8.5 11.5,4.5 9.5,4.5" fill="#1b1f27" />', 'swatch-splitter'), 'PoE Injector');
         }
         if (cables.some(cable => cable.edge.back)) {
             keyItem(lines, keySvg('<line x1="0" y1="5" x2="18" y2="5" stroke-dasharray="4 2" />', 'swatch-zigzag'), 'Rear Cable');
@@ -284,7 +291,7 @@ window.RackMap = (function () {
             }
             carried.forEach(edge => routed.add(edge.id));
             const base = carried[0];
-            const style = base ? { style: base.style, poE: base.poE, online: base.online, detail: base.detail, route: start, splitter: base.splitter, splitterAt: base.target } : { ...defaultStyle, route: start };
+            const style = base ? { style: base.style, poE: base.poE, online: base.online, detail: base.detail, route: start, splitter: base.splitter, injector: base.injector, splitterAt: base.target } : { ...defaultStyle, route: start };
             route.path.forEach(socket => styleOf.set(socket, style));
             if (!route.far && base) {
                 inferred.push({ ...style, id: `${route.end}-inferred`, source: panelOf(route.end), sourcePort: route.end, target: matches(base, 'source', near) ? base.target : base.source, targetPort: matches(base, 'source', near) ? base.targetPort : base.sourcePort, back: route.end.endsWith('-r') });
@@ -791,7 +798,7 @@ window.RackMap = (function () {
             const clean = tidy(points);
             const group = create('g', { class: 'rackmap-cable' + (cable.edge.online ? '' : ' offline') + (cable.edge.back ? ' back' : ''), 'data-edge': cable.edge.id }, cableLayer);
             create('path', { d: roundedPath(clean), class: 'rackmap-cable-hit' }, group);
-            // The splitter goes at the end of the cable nearest the device the link feeds.
+            // The splitter or injector goes at the end of the cable nearest the device the link feeds.
             const splitterNode = cable.edge.splitterAt ?? cable.edge.target;
             const startNode = cable.external ? cable.inside.box.node.id : cable.from.box.node.id;
             const endNode = cable.external ? (cable.inside === cable.from ? cable.edge.target : cable.edge.source) : cable.to.box.node.id;

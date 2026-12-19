@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace HoLaMap.Pages.Links
 {
     /// <summary>
-    /// Lists every link, so manual links can be deleted and any link can be marked as having a PoE splitter.
+    /// Lists every link, so manual links can be deleted and any link can be marked as having a PoE splitter or injector.
     /// </summary>
     /// <param name="context">The database context.</param>
     public class IndexModel(HoLaMapContext context) : PageModel
@@ -37,6 +37,32 @@ namespace HoLaMap.Pages.Links
             if (link != null)
             {
                 link.PoESplitter = !link.PoESplitter;
+                // A splitter and an injector sit in the same spot, so a link has one or the other.
+                if (link.PoESplitter)
+                {
+                    link.PoEInjector = false;
+                }
+                await context.SaveChangesAsync();
+            }
+            return RedirectToPage();
+        }
+
+        /// <summary>
+        /// Marks a link as having a PoE injector, or clears it.
+        /// </summary>
+        /// <param name="id">The ID of the link.</param>
+        /// <returns>A redirect back to the list.</returns>
+        public async Task<IActionResult> OnPostInjectorAsync(int id)
+        {
+            Link? link = await context.Links.FirstOrDefaultAsync(link => link.Id == id);
+            if (link != null)
+            {
+                link.PoEInjector = !link.PoEInjector;
+                // A splitter and an injector sit in the same spot, so a link has one or the other.
+                if (link.PoEInjector)
+                {
+                    link.PoESplitter = false;
+                }
                 await context.SaveChangesAsync();
             }
             return RedirectToPage();

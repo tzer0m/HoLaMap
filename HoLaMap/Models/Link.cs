@@ -59,5 +59,10 @@ namespace HoLaMap.Models
         /// Gets or sets whether a PoE splitter sits inline on the cable, taking the power off before the far device.
         /// </summary>
         public bool PoESplitter { get; set; }
+
+        /// <summary>
+        /// Gets or sets whether a PoE injector sits inline on the cable, putting power on before the far device.
+        /// </summary>
+        public bool PoEInjector { get; set; }
     }
 }

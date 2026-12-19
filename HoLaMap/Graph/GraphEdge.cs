@@ -56,6 +56,11 @@ namespace HoLaMap.Graph
         public bool Splitter { get; set; }
 
         /// <summary>
+        /// Whether a PoE injector sits inline on the cable, just before the target device.
+        /// </summary>
+        public bool Injector { get; set; }
+
+        /// <summary>
         /// Whether this is a Wi-Fi connection from an access point rather than a cable.
         /// </summary>
         public bool Wireless { get; set; }

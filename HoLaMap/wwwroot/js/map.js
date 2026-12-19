@@ -485,6 +485,26 @@
             });
             section('Domains').append(items);
         }
+        // Where it's deployed from: its repo on GitHub, opening in a new tab, and the runner that deploys it.
+        if (service.repository) {
+            const repo = element('a', 'details-link', service.repository.replace(/^https?:\/\/github\.com\//, ''));
+            repo.href = service.repository;
+            repo.target = '_blank';
+            repo.rel = 'noopener';
+            rows(section('GitHub'), [['Repo', repo], ['Deployed By', servicesById.has(service.deployedBy) ? serviceButton(service.deployedBy, servicesById.get(service.deployedBy).label) : '']]);
+        }
+        // A runner lists the services it deploys.
+        const deployed = [...servicesById.values()].filter(item => item.deployedBy === nodeId).toSorted((a, b) => a.label.localeCompare(b.label));
+        if (deployed.length) {
+            const items = element('ul', 'details-list');
+            deployed.forEach(item => {
+                const line = element('li');
+                line.append(serviceButton(item.id, item.label));
+                meta(line, item.repository.replace(/^https?:\/\/github\.com\//, ''));
+                items.append(line);
+            });
+            section('Deploys').append(items);
+        }
     };
     const serviceButton = (serviceId, text) => {
         const service = servicesById.get(serviceId);
@@ -665,7 +685,7 @@
                 const item = element('li');
                 item.append(edgeButton(edge, `${mine ? `Port ${mine.index} ` : ''}${outgoing ? '→' : '←'} ${endText(outgoing ? edge.target : edge.source, outgoing ? edge.targetPort : edge.sourcePort)}`));
                 const port = portsById.get(edge.sourcePort);
-                meta(item, edge.wireless ? `Wi-Fi${edge.band ? ` · ${edge.band}` : ''}` : [speedText(port), port?.poEPower ? `${port.poEPower.toFixed(1)} W` : '', edge.splitter ? 'Splitter' : ''].filter(part => part).join(' · '));
+                meta(item, edge.wireless ? `Wi-Fi${edge.band ? ` · ${edge.band}` : ''}` : [speedText(port), port?.poEPower ? `${port.poEPower.toFixed(1)} W` : '', edge.splitter ? 'Splitter' : '', edge.injector ? 'Injector' : ''].filter(part => part).join(' · '));
                 list.append(item);
             });
             section('Connections').append(list);
@@ -767,22 +787,27 @@
             meta(wrap, port ? `Port ${port.index}${port.name ? ` · ${port.name}` : ''}` : '');
             return wrap;
         };
-        let splitter = edge.splitter ? 'Yes' : 'No';
-        if (edge.id.startsWith('l') && details.dataset.splitterUrl) {
-            splitter = element('span');
-            splitter.append(edge.splitter ? 'Yes ' : 'No ');
-            splitter.append(button(edge.splitter ? 'Remove' : 'Add', async () => {
-                await post(details.dataset.splitterUrl, { id: edge.id.substring(1) });
+        // Yes or No for a splitter or injector, with a button to add or remove it on a real link.
+        const inline = (on, url) => {
+            if (!edge.id.startsWith('l') || !url) {
+                return on ? 'Yes' : 'No';
+            }
+            const wrap = element('span');
+            wrap.append(on ? 'Yes ' : 'No ');
+            wrap.append(button(on ? 'Remove' : 'Add', async () => {
+                await post(url, { id: edge.id.substring(1) });
                 location.reload();
             }, 'details-mini'));
-        }
+            return wrap;
+        };
         const hops = patchHops(edge);
         rows(section(), [
             ['From', end(edge.source, edge.sourcePort)],
             ['To', end(edge.target, edge.targetPort)],
             ['Speed', speedText(from)],
             ['PoE', poeText(from) || 'No'],
-            ['PoE Splitter', splitter],
+            ['PoE Splitter', inline(edge.splitter, details.dataset.splitterUrl)],
+            ['PoE Injector', inline(edge.injector, details.dataset.injectorUrl)],
             ['VLANs', vlanText(from)],
             ['Patch Panel', hops.length ? hops.join('\n') : ''],
             ['Notes', edge.notes]
@@ -843,7 +868,7 @@
         }).join('');
     });
 
-    // A PoE splitter sits inline near the end of a cable. The cable carries PoE up to it and plain Ethernet after it.
+    // A PoE splitter or injector sits inline near the end of a cable. A splitter takes the power off, so the cable carries PoE up to it and plain Ethernet after it; an injector puts it on, so it's the other way round.
     const splitAt = (points, distance) => {
         let remaining = distance;
         for (let i = points.length - 1; i > 0; i--) {
@@ -859,15 +884,15 @@
         return null;
     };
     const pathLength = points => points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index].x, point.y - points[index].y), 0);
-    const drawSplitter = (at, vertical, colour, parent) => {
+    const drawSplitter = (at, vertical, colour, parent, title) => {
         const group = create('g', { class: 'poe-splitter', transform: `translate(${at.x}, ${at.y})` }, parent);
         create('rect', { x: vertical ? -7 : -9, y: vertical ? -9 : -7, width: vertical ? 14 : 18, height: vertical ? 18 : 14, rx: 4, fill: colour }, group);
         create('polygon', { points: '1.5,-6 -3.5,1 -0.5,1 -1.5,6 3.5,-1 0.5,-1' }, group);
-        create('title', {}, group).textContent = 'PoE Splitter';
+        create('title', {}, group).textContent = title;
     };
-    // Draws a cable's line, split at its PoE splitter when it has one: full colour with the zigzag up to the splitter, the plain darker shade after it.
+    // Draws a cable's line, split at its PoE splitter or injector when it has one: full colour with the zigzag on the powered side, the plain darker shade on the other.
     const drawLine = (edge, clean, lineClass, parent, splitterAtEnd) => {
-        const split = edge.splitter && splitterAtEnd !== null ? splitAt(splitterAtEnd ? clean : [...clean].reverse(), Math.min(40, pathLength(clean) * 0.3)) : null;
+        const split = (edge.splitter || edge.injector) && splitterAtEnd !== null ? splitAt(splitterAtEnd ? clean : [...clean].reverse(), Math.min(40, pathLength(clean) * 0.3)) : null;
         if (edge.wireless) {
             traced(create('path', { d: wavePath(clean), class: `${lineClass} wireless`, stroke: colours.wifi }, parent), clean);
             return;
@@ -880,9 +905,13 @@
             traced(create('path', { d: edge.poE && !edge.back ? zigzagPath(clean) : roundedPath(clean), class: lineClass, stroke: cableColour(edge) }, parent), clean);
             return;
         }
-        traced(create('path', { d: edge.back ? roundedPath(split.before) : zigzagPath(split.before), class: lineClass, stroke: colours[edge.style] ?? '#7b8794' }, parent), split.before);
-        traced(create('path', { d: roundedPath(split.after), class: lineClass, stroke: cableColour({ ...edge, poE: false }) }, parent), split.after);
-        drawSplitter(split.at, split.vertical, colours[edge.style] ?? '#7b8794', parent);
+        // A splitter has the power before it and plain Ethernet after; an injector is the other way round.
+        const powered = { d: points => edge.back ? roundedPath(points) : zigzagPath(points), stroke: colours[edge.style] ?? '#7b8794' };
+        const plain = { d: roundedPath, stroke: cableColour({ ...edge, poE: false }) };
+        const [before, after] = edge.injector ? [plain, powered] : [powered, plain];
+        traced(create('path', { d: before.d(split.before), class: lineClass, stroke: before.stroke }, parent), split.before);
+        traced(create('path', { d: after.d(split.after), class: lineClass, stroke: after.stroke }, parent), split.after);
+        drawSplitter(split.at, split.vertical, colours[edge.style] ?? '#7b8794', parent, edge.injector ? 'PoE Injector' : 'PoE Splitter');
     };
 
     // A device with its ports, or just its name when compact.
@@ -2605,7 +2634,7 @@
         const lines = [...graph.edges, ...(graph.zigbeeArcs ?? [])];
         // The coordinator's USB cable is drawn grey but isn't a cable that's down, so it isn't counted.
         lines.filter(edge => edge.id !== 'zl-usb').forEach(edge => shown.add(edge.route ? 'route' : edge.id.startsWith('sl') ? `link-${edge.kind.toLowerCase()}` : edge.zigbee ? 'zigbee' : edge.wireless ? 'wifi' : edge.style));
-        if (lines.some(edge => edge.poE)) {
+        if (lines.some(edge => edge.poE || edge.injector)) {
             shown.add('poe');
         }
         if (mode !== 'floorplan') {

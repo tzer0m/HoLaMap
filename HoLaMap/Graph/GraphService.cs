@@ -54,5 +54,15 @@ namespace HoLaMap.Graph
         /// When its host last reported it.
         /// </summary>
         public string LastSeen { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the GitHub repo it's deployed from, or empty if it isn't known.
+        /// </summary>
+        public string Repository { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Gets or sets the ID of the runner service that deploys it, or empty if it isn't known.
+        /// </summary>
+        public string DeployedBy { get; set; } = string.Empty;
     }
 }

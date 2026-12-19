@@ -23,6 +23,7 @@ else
                 <th>Source</th>
                 <th>Notes</th>
                 <th>PoE Splitter</th>
+                <th>PoE Injector</th>
                 <th></th>
             </tr>
         </thead>
@@ -37,6 +38,11 @@ else
                     <td>
                         <form method="post" asp-page-handler="Splitter" asp-route-id="@link.Id">
                             <button type="submit" class="button@(link.PoESplitter ? "" : " button-secondary")">@(link.PoESplitter ? "Yes" : "No")</button>
+                        </form>
+                    </td>
+                    <td>
+                        <form method="post" asp-page-handler="Injector" asp-route-id="@link.Id">
+                            <button type="submit" class="button@(link.PoEInjector ? "" : " button-secondary")">@(link.PoEInjector ? "Yes" : "No")</button>
                         </form>
                     </td>
                     <td>

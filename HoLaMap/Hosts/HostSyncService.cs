@@ -201,6 +201,46 @@ namespace HoLaMap.Hosts
         }
 
         /// <summary>
+        /// Links a host's services to the GitHub repos they're deployed from and the runners that deploy them. A repo is matched to the services its workflows start or restart, or failing that to a service with its name. Services no longer matched are unlinked.
+        /// </summary>
+        /// <param name="host">The host's device name or MAC address.</param>
+        /// <param name="report">The host's runners and their repos.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The number of services linked, or null if no device matches the host.</returns>
+        public async Task<int?> SyncGitHubAsync(string host, GitHubReport report, CancellationToken cancellationToken)
+        {
+            string name = host.Trim().ToLowerInvariant();
+            string mac = name.Replace('-', ':');
+            Device? device = await context.Devices.Include(item => item.Services).FirstOrDefaultAsync(item => item.Name.ToLower() == name || item.Mac == mac, cancellationToken);
+            if (device == null)
+            {
+                return null;
+            }
+            HashSet<int> linked = [];
+            foreach (GitHubRunner runner in report.Runners)
+            {
+                Service? deployer = device.Services.FirstOrDefault(service => service.Name.Equals(runner.Service, StringComparison.OrdinalIgnoreCase));
+                foreach (GitHubRepo repo in runner.Repos)
+                {
+                    List<string> names = repo.Units.Count > 0 ? repo.Units : [repo.Name];
+                    foreach (Service service in device.Services.Where(service => names.Contains(service.Name, StringComparer.OrdinalIgnoreCase)))
+                    {
+                        service.Repository = repo.Url;
+                        service.DeployedById = deployer?.Id;
+                        linked.Add(service.Id);
+                    }
+                }
+            }
+            foreach (Service service in device.Services.Where(service => !linked.Contains(service.Id)))
+            {
+                service.Repository = null;
+                service.DeployedById = null;
+            }
+            await context.SaveChangesAsync(cancellationToken);
+            return linked.Count;
+        }
+
+        /// <summary>
         /// Turns a TrueNAS job state into the statuses used elsewhere, like success or failed.
         /// </summary>
         /// <param name="state">The state, such as SUCCESS, FINISHED, FAILED or RUNNING.</param>

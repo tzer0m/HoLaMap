@@ -7,6 +7,7 @@
 - Racks: rack in a room, 4-column grid of U rows, Rack Details page with tabbed editor and cable map, rack popup on the map.
 - Blank, brush and patch panels (12/24/48 ports, front and rear sockets, jumpers between ports, routes drawn through the panel).
 - PoE splitters as a property on links, drawn inline with PoE before and plain Ethernet after.
+- PoE injectors the same way, in the same spot with the same icon, plain Ethernet before and PoE after (a link has one or the other).
 - Wi-Fi links from each client's current AP, shown for clients with a room (SSID, band, channel, signal, rate in the details).
 - VLAN filter on the UniFi view (membership by IP subnet, untagged solid, tagged dashed, tagged lists synced from port overrides/profiles).
 - Zigbee view from ZHA over the Home Assistant WebSocket API: devices and neighbour tables, drawn as a tree (routers back to the coordinator along their strongest links, end devices under their parents), coordinator hung off its host by USB, LQI on the links, rooms set by hand, grouped by floor, and shown on the All view.
@@ -21,8 +22,9 @@
 - Deployed to Tyrion on port 7170 (LAN and Tailscale, plain HTTP), deploy by GitHub Actions on push to master, `/health` monitored in Uptime Kuma.
 - Automated host reports: `holamap-report.yml` in the Ansible repo posts each host's systemd services, Docker containers and listening ports from Semaphore daily at midday (token in `~/.config/holamap-token.json` on Tyrion).
 - Schedule page: everything scheduled across the fleet on four columns (hour, day noon to noon, week, month), trimmed to the busy range, blocks sized by typical run time, filters by host and source. Sources: Semaphore schedules (read from its API hourly), systemd timers and TrueNAS tasks (cron jobs, Cloud Syncs, rsync, scrubs, snapshots, replication) from the host reports, with durations from each run.
+- GitHub: each service's repo and the self-hosted runner that deploys it, read by the host report from the runners' checkouts (no token), shown in the service's details, with a runner listing what it deploys.
 
 ## Next Up
-- More layers: firewall zones and policies, Tailscale, GitHub.
+- More layers: firewall zones and policies (UniFi policies between zones plus each device's listening ports and ufw rules, shown as "reachable from" per device), Tailscale.
 - README (what it does, settings, secrets).
 - Install node_exporter on Jorah, the only host reporting services without one (spotted on the Services view).

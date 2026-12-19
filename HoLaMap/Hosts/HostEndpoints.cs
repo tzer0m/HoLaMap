@@ -22,6 +22,7 @@ namespace HoLaMap.Hosts
             app.MapPost("/api/services/{host}/ports", ReportPortsAsync).AllowAnonymous();
             app.MapPost("/api/schedules/{host}/systemd", ReportTimersAsync).AllowAnonymous();
             app.MapPost("/api/schedules/{host}/truenas", ReportTrueNasAsync).AllowAnonymous();
+            app.MapPost("/api/github/{host}", ReportGitHubAsync).AllowAnonymous();
         }
 
         /// <summary>
@@ -115,6 +116,30 @@ namespace HoLaMap.Hosts
             }
             int? count = await sync.SyncTrueNasAsync(host, report, cancellationToken);
             return count == null ? Results.NotFound($"No device called {host}.") : Results.Ok(new { Tasks = count });
+        }
+
+        /// <summary>
+        /// Links a host's services to their GitHub repos and runners, from the JSON its report script sends.
+        /// </summary>
+        /// <param name="host">The host's device name or MAC address.</param>
+        /// <param name="request">The request.</param>
+        /// <param name="sync">The host sync service.</param>
+        /// <param name="options">The host report settings.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The number of services linked, bad request if the report can't be read, unauthorised, or not found if the host isn't on the map.</returns>
+        private static async Task<IResult> ReportGitHubAsync(string host, HttpRequest request, HostSyncService sync, IOptionsSnapshot<HostReportOptions> options, CancellationToken cancellationToken)
+        {
+            if (!IsAuthorised(request, options.Value.Token))
+            {
+                return Results.Unauthorized();
+            }
+            GitHubReport? report = await request.ReadFromJsonAsync<GitHubReport>(cancellationToken);
+            if (report == null)
+            {
+                return Results.BadRequest("The report is empty.");
+            }
+            int? count = await sync.SyncGitHubAsync(host, report, cancellationToken);
+            return count == null ? Results.NotFound($"No device called {host}.") : Results.Ok(new { Services = count });
         }
 
         /// <summary>
