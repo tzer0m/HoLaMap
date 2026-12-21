@@ -20,6 +20,7 @@ namespace HoLaMap.Hosts
             app.MapPost("/api/services/{host}/systemd", ReportSystemdAsync).AllowAnonymous();
             app.MapPost("/api/services/{host}/docker", ReportDockerAsync).AllowAnonymous();
             app.MapPost("/api/services/{host}/ports", ReportPortsAsync).AllowAnonymous();
+            app.MapPost("/api/services/{host}/ufw", ReportUfwAsync).AllowAnonymous();
             app.MapPost("/api/schedules/{host}/systemd", ReportTimersAsync).AllowAnonymous();
             app.MapPost("/api/schedules/{host}/truenas", ReportTrueNasAsync).AllowAnonymous();
             app.MapPost("/api/github/{host}", ReportGitHubAsync).AllowAnonymous();
@@ -54,7 +55,7 @@ namespace HoLaMap.Hosts
         }
 
         /// <summary>
-        /// Saves which ports a host's systemd services listen on, from the output of ss -tlnpH, sent as the request body.
+        /// Saves the ports a host listens on, and which its systemd services hold, from the output of ss -tulnpH, sent as the request body.
         /// </summary>
         /// <param name="host">The host's device name or MAC address.</param>
         /// <param name="request">The request.</param>
@@ -71,6 +72,26 @@ namespace HoLaMap.Hosts
             using StreamReader reader = new(request.Body);
             int? count = await sync.SyncPortsAsync(host, PortsParser.Parse(await reader.ReadToEndAsync(cancellationToken)), cancellationToken);
             return count == null ? Results.NotFound($"No device called {host}.") : Results.Ok(new { Services = count });
+        }
+
+        /// <summary>
+        /// Saves a host's ufw status and rules, from the output of ufw status verbose, sent as the request body.
+        /// </summary>
+        /// <param name="host">The host's device name or MAC address.</param>
+        /// <param name="request">The request.</param>
+        /// <param name="sync">The host sync service.</param>
+        /// <param name="options">The host report settings.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The number of rules saved, unauthorised, or not found if no device matches the host.</returns>
+        private static async Task<IResult> ReportUfwAsync(string host, HttpRequest request, HostSyncService sync, IOptionsSnapshot<HostReportOptions> options, CancellationToken cancellationToken)
+        {
+            if (!IsAuthorised(request, options.Value.Token))
+            {
+                return Results.Unauthorized();
+            }
+            using StreamReader reader = new(request.Body);
+            int? count = await sync.SyncUfwAsync(host, UfwParser.Parse(await reader.ReadToEndAsync(cancellationToken)), cancellationToken);
+            return count == null ? Results.NotFound($"No device called {host}.") : Results.Ok(new { Rules = count });
         }
 
         /// <summary>

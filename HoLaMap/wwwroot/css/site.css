@@ -2147,3 +2147,14 @@ body:has(.map-layout) .details::-webkit-scrollbar {
     height: 10px;
     stroke-width: 2;
 }
+
+/* A ufw rule nothing listens on, and the ufw status beside the Open Ports heading. */
+.details-unused {
+    color: #9aa3b5;
+}
+
+.details-section h3 .details-meta {
+    margin-left: 8px;
+    font-weight: 400;
+    text-transform: none;
+}

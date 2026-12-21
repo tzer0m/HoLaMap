@@ -75,7 +75,7 @@ namespace HoLaMap.Hosts
         }
 
         /// <summary>
-        /// Saves which ports each of a host's synced systemd services listens on, matching each listening process to the unit with its name.
+        /// Saves the ports a host listens on, replacing the last report's, and which of them each of its synced systemd services holds, matching each listening process to the unit with its name.
         /// </summary>
         /// <param name="host">The host's device name or MAC address.</param>
         /// <param name="listening">The ports and the processes holding them.</param>
@@ -97,8 +97,35 @@ namespace HoLaMap.Hosts
                 service.Ports = [.. listening.Where(item => item.Process.Equals(service.Name, StringComparison.OrdinalIgnoreCase) || (item.Process.Length == 15 && service.Name.StartsWith(item.Process, StringComparison.OrdinalIgnoreCase)) || item.Process.StartsWith($"{service.Name}.", StringComparison.OrdinalIgnoreCase)).Select(item => item.Port).Distinct().Order()];
                 count += service.Ports.Count > 0 ? 1 : 0;
             }
+            context.HostPorts.RemoveRange(await context.HostPorts.Where(port => port.DeviceId == device.Id).ToListAsync(cancellationToken));
+            context.HostPorts.AddRange(listening.Select(item => new HostPort { DeviceId = device.Id, Protocol = item.Protocol, Address = item.Address, Port = item.Port, Process = item.Process }));
             await context.SaveChangesAsync(cancellationToken);
             return count;
+        }
+
+        /// <summary>
+        /// Saves a host's ufw status and rules, replacing the last report's.
+        /// </summary>
+        /// <param name="host">The host's device name or MAC address.</param>
+        /// <param name="report">The ufw status and rules.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>The number of rules, or null if no device matches the host.</returns>
+        public async Task<int?> SyncUfwAsync(string host, UfwReport report, CancellationToken cancellationToken)
+        {
+            string name = host.Trim().ToLowerInvariant();
+            string mac = name.Replace('-', ':');
+            Device? device = await context.Devices.FirstOrDefaultAsync(item => item.Name.ToLower() == name || item.Mac == mac, cancellationToken);
+            if (device == null)
+            {
+                return null;
+            }
+            device.UfwStatus = report.Status.Length > 0 ? report.Status : null;
+            device.UfwDefaultIncoming = report.DefaultIncoming;
+            context.UfwRules.RemoveRange(await context.UfwRules.Where(rule => rule.DeviceId == device.Id).ToListAsync(cancellationToken));
+            report.Rules.ForEach(rule => rule.DeviceId = device.Id);
+            context.UfwRules.AddRange(report.Rules);
+            await context.SaveChangesAsync(cancellationToken);
+            return report.Rules.Count;
         }
 
         /// <summary>

@@ -110,6 +110,16 @@ namespace HoLaMap.Data
         public DbSet<FirewallPolicy> FirewallPolicies => Set<FirewallPolicy>();
 
         /// <summary>
+        /// Gets the ports each host listens on.
+        /// </summary>
+        public DbSet<HostPort> HostPorts => Set<HostPort>();
+
+        /// <summary>
+        /// Gets each host's ufw rules.
+        /// </summary>
+        public DbSet<UfwRule> UfwRules => Set<UfwRule>();
+
+        /// <summary>
         /// Configures keys, indexes and relationships.
         /// </summary>
         /// <param name="modelBuilder">The model builder.</param>
@@ -169,6 +179,8 @@ namespace HoLaMap.Data
             modelBuilder.Entity<FirewallPolicy>().HasOne(policy => policy.SourceZone).WithMany(zone => zone.Policies).HasForeignKey(policy => policy.SourceZoneId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<FirewallPolicy>().HasOne(policy => policy.DestinationZone).WithMany().HasForeignKey(policy => policy.DestinationZoneId).OnDelete(DeleteBehavior.Cascade);
             modelBuilder.Entity<FirewallPolicy>().Property(policy => policy.Action).HasConversion<string>();
+            modelBuilder.Entity<HostPort>().HasOne(port => port.Device).WithMany().HasForeignKey(port => port.DeviceId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<UfwRule>().HasOne(rule => rule.Device).WithMany().HasForeignKey(rule => rule.DeviceId).OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

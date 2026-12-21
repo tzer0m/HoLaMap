@@ -827,6 +827,40 @@
 
         // What can reach it through the UniFi firewall: its own zone when that's allowed, and the rules into its zone that cover it, whole-zone or naming it.
         const reachable = section('Reachable From');
+        // Its own side: the ports it listens on beyond itself, whether ufw lets the network in to each, and its ufw rules, with any nothing listens on marked.
+        const open = section('Open Ports');
+        const ufw = section('ufw Rules');
+        loadFirewall().then(() => {
+            const host = firewall.hosts?.find(item => item.device === nodeId);
+            if (!host?.ports.length) {
+                open.remove();
+            } else {
+                if (host.ufw) {
+                    meta(open.querySelector('h3'), `ufw ${host.ufw}${host.defaultIncoming ? ` · Default ${host.defaultIncoming[0].toUpperCase()}${host.defaultIncoming.slice(1)}` : ''}`);
+                }
+                const table = element('table', 'details-table');
+                const head = element('tr');
+                ['Port', 'Process', 'Reachable From'].forEach(text => head.append(element('th', null, text)));
+                table.append(head);
+                host.ports.forEach(port => {
+                    const line = element('tr', port.open ? '' : 'down');
+                    line.append(element('td', null, `${port.port}/${port.protocol}`), element('td', null, port.process || 'Kernel'), element('td', null, [port.reach, port.address ? `Only on ${port.address}` : ''].filter(part => part).join(' · ')));
+                    table.append(line);
+                });
+                open.append(table);
+            }
+            if (!host?.ufwRules.length) {
+                ufw.remove();
+            } else {
+                const items = element('ul', 'details-list');
+                host.ufwRules.forEach(rule => {
+                    const item = element('li', rule.used ? '' : 'details-unused', `${rule.to} ← ${rule.from}`);
+                    meta(item, [rule.action === 'ALLOW IN' ? '' : rule.action, rule.used ? '' : 'Nothing Listening'].filter(part => part).join(' · '));
+                    items.append(item);
+                });
+                ufw.append(items);
+            }
+        });
         loadFirewall().then(() => {
             const zone = firewallZoneOf(node);
             if (!zone) {

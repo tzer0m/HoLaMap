@@ -14,5 +14,10 @@ namespace HoLaMap.Graph
         /// The policies worth drawing, one per pair of ends.
         /// </summary>
         public List<GraphFirewallRule> Rules { get; set; } = [];
+
+        /// <summary>
+        /// Each reporting host's open ports and ufw rules.
+        /// </summary>
+        public List<GraphFirewallHost> Hosts { get; set; } = [];
     }
 }

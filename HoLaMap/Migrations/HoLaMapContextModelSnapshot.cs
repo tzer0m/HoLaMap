@@ -124,6 +124,12 @@ namespace HoLaMap.Migrations
                     b.Property<string>("Ssid")
                         .HasColumnType("text");
 
+                    b.Property<string>("UfwDefaultIncoming")
+                        .HasColumnType("text");
+
+                    b.Property<string>("UfwStatus")
+                        .HasColumnType("text");
+
                     b.Property<string>("WakeInterface")
                         .HasColumnType("text");
 
@@ -315,6 +321,39 @@ namespace HoLaMap.Migrations
                         .IsUnique();
 
                     b.ToTable("Floors");
+                });
+
+            modelBuilder.Entity("HoLaMap.Models.HostPort", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("DeviceId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Port")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Process")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Protocol")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("HostPorts");
                 });
 
             modelBuilder.Entity("HoLaMap.Models.Link", b =>
@@ -818,6 +857,48 @@ namespace HoLaMap.Migrations
                     b.ToTable("TunnelRoutes");
                 });
 
+            modelBuilder.Entity("HoLaMap.Models.UfwRule", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("DeviceId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("From")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Interface")
+                        .HasColumnType("text");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Ports")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Profile")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Protocol")
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId");
+
+                    b.ToTable("UfwRules");
+                });
+
             modelBuilder.Entity("HoLaMap.Models.ZigbeeDevice", b =>
                 {
                     b.Property<int>("Id")
@@ -974,6 +1055,17 @@ namespace HoLaMap.Migrations
                     b.Navigation("DestinationZone");
 
                     b.Navigation("SourceZone");
+                });
+
+            modelBuilder.Entity("HoLaMap.Models.HostPort", b =>
+                {
+                    b.HasOne("HoLaMap.Models.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Device");
                 });
 
             modelBuilder.Entity("HoLaMap.Models.Link", b =>
@@ -1150,6 +1242,17 @@ namespace HoLaMap.Migrations
                     b.Navigation("Service");
 
                     b.Navigation("Tunnel");
+                });
+
+            modelBuilder.Entity("HoLaMap.Models.UfwRule", b =>
+                {
+                    b.HasOne("HoLaMap.Models.Device", "Device")
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Device");
                 });
 
             modelBuilder.Entity("HoLaMap.Models.ZigbeeDevice", b =>

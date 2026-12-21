@@ -2,6 +2,7 @@ using HoLaMap.Cloudflare;
 using HoLaMap.Data;
 using HoLaMap.Display;
 using HoLaMap.Graph;
+using HoLaMap.Hosts;
 using HoLaMap.Models;
 using HoLaMap.Schedules;
 using HoLaMap.UniFi;
@@ -173,7 +174,7 @@ namespace HoLaMap.Pages
         }
 
         /// <summary>
-        /// Returns the firewall zones and the rules between them, for the Firewall view and each device's Reachable From list.
+        /// Returns the firewall zones and the rules between them, and each host's open ports and ufw rules, for the Firewall view and each device's details.
         /// </summary>
         /// <returns>The zones and rules as JSON.</returns>
         public async Task<JsonResult> OnGetFirewallAsync()
@@ -181,7 +182,11 @@ namespace HoLaMap.Pages
             List<FirewallZone> zones = await context.FirewallZones.ToListAsync();
             List<FirewallPolicy> policies = await context.FirewallPolicies.ToListAsync();
             List<Device> devices = await context.Devices.Include(device => device.Macs).ToListAsync();
-            return new JsonResult(FirewallGraphBuilder.Build(zones, policies, devices));
+            List<HostPort> ports = await context.HostPorts.ToListAsync();
+            List<UfwRule> rules = await context.UfwRules.ToListAsync();
+            GraphFirewall graph = FirewallGraphBuilder.Build(zones, policies, devices);
+            graph.Hosts = HostExposureBuilder.Build(devices, ports, rules, configuration.GetSection("Firewall").Get<FirewallOptions>() ?? new FirewallOptions());
+            return new JsonResult(graph);
         }
 
         /// <summary>

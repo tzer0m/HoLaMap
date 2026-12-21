@@ -169,5 +169,15 @@ namespace HoLaMap.Models
         /// Gets or sets whether the device can be powered off.
         /// </summary>
         public bool CanPowerOff { get; set; } = true;
+
+        /// <summary>
+        /// Gets or sets ufw's status from the last report: active, inactive or not installed, or null if it's never reported.
+        /// </summary>
+        public string? UfwStatus { get; set; }
+
+        /// <summary>
+        /// Gets or sets what ufw does with incoming traffic no rule matches, like deny.
+        /// </summary>
+        public string? UfwDefaultIncoming { get; set; }
     }
 }

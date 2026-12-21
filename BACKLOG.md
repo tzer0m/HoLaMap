@@ -1,4 +1,5 @@
 # HoLaMap Backlog
 
-- More layers: firewall zones and policies (UniFi policies between zones plus each device's listening ports and ufw rules, shown as "reachable from" per device), Tailscale.
+- More layers: Tailscale.
+- Go through each host's open ports and ufw rules by hand once the reports are in, and clean up unused ones.
 - README (what it does, settings, secrets).
