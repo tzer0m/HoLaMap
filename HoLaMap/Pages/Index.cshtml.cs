@@ -4,6 +4,7 @@ using HoLaMap.Display;
 using HoLaMap.Graph;
 using HoLaMap.Models;
 using HoLaMap.Schedules;
+using HoLaMap.UniFi;
 using HoLaMap.Zigbee;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -169,6 +170,18 @@ namespace HoLaMap.Pages
                 Networks = [.. networks.Select(network => new GraphNetwork { Name = network.Name, VlanId = network.VlanId, Subnet = network.Subnet ?? string.Empty })]
             };
             return new JsonResult(graph);
+        }
+
+        /// <summary>
+        /// Returns the firewall zones and the rules between them, for the Firewall view and each device's Reachable From list.
+        /// </summary>
+        /// <returns>The zones and rules as JSON.</returns>
+        public async Task<JsonResult> OnGetFirewallAsync()
+        {
+            List<FirewallZone> zones = await context.FirewallZones.ToListAsync();
+            List<FirewallPolicy> policies = await context.FirewallPolicies.ToListAsync();
+            List<Device> devices = await context.Devices.Include(device => device.Macs).ToListAsync();
+            return new JsonResult(FirewallGraphBuilder.Build(zones, policies, devices));
         }
 
         /// <summary>

@@ -21,6 +21,7 @@ builder.Services.AddDbContext<HoLaMapContext>(options => options.UseNpgsql(build
 builder.Services.Configure<UniFiOptions>(builder.Configuration.GetSection("UniFi"));
 builder.Services.AddHttpClient<UniFiClient>().ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator });
 builder.Services.AddScoped<UniFiSyncService>();
+builder.Services.AddScoped<FirewallSyncService>();
 builder.Services.AddHostedService<UniFiSyncWorker>();
 builder.Services.Configure<HomeAssistantOptions>(builder.Configuration.GetSection("HomeAssistant"));
 builder.Services.AddScoped<HomeAssistantClient>();

@@ -18,7 +18,7 @@ namespace HoLaMap.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -182,6 +182,116 @@ namespace HoLaMap.Migrations
                         .IsUnique();
 
                     b.ToTable("DeviceMacs");
+                });
+
+            modelBuilder.Entity("HoLaMap.Models.FirewallPolicy", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<List<string>>("ConnectionStates")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<List<string>>("DestinationAddresses")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<List<string>>("DestinationPorts")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int>("DestinationZoneId")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Index")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<List<string>>("OtherFilters")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("Protocol")
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<List<string>>("SourceAddresses")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<List<string>>("SourceMacs")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.PrimitiveCollection<List<string>>("SourcePorts")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int>("SourceZoneId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UniFiId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DestinationZoneId");
+
+                    b.HasIndex("SourceZoneId");
+
+                    b.HasIndex("UniFiId")
+                        .IsUnique();
+
+                    b.ToTable("FirewallPolicies");
+                });
+
+            modelBuilder.Entity("HoLaMap.Models.FirewallZone", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("NetworkCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UniFiId")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.PrimitiveCollection<List<int>>("VlanIds")
+                        .IsRequired()
+                        .HasColumnType("integer[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UniFiId")
+                        .IsUnique();
+
+                    b.ToTable("FirewallZones");
                 });
 
             modelBuilder.Entity("HoLaMap.Models.Floor", b =>
@@ -847,6 +957,25 @@ namespace HoLaMap.Migrations
                     b.Navigation("Device");
                 });
 
+            modelBuilder.Entity("HoLaMap.Models.FirewallPolicy", b =>
+                {
+                    b.HasOne("HoLaMap.Models.FirewallZone", "DestinationZone")
+                        .WithMany()
+                        .HasForeignKey("DestinationZoneId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("HoLaMap.Models.FirewallZone", "SourceZone")
+                        .WithMany("Policies")
+                        .HasForeignKey("SourceZoneId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("DestinationZone");
+
+                    b.Navigation("SourceZone");
+                });
+
             modelBuilder.Entity("HoLaMap.Models.Link", b =>
                 {
                     b.HasOne("HoLaMap.Models.Port", "FromPort")
@@ -1051,6 +1180,11 @@ namespace HoLaMap.Migrations
                     b.Navigation("Ports");
 
                     b.Navigation("Services");
+                });
+
+            modelBuilder.Entity("HoLaMap.Models.FirewallZone", b =>
+                {
+                    b.Navigation("Policies");
                 });
 
             modelBuilder.Entity("HoLaMap.Models.Floor", b =>

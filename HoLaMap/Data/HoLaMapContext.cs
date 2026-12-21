@@ -100,6 +100,16 @@ namespace HoLaMap.Data
         public DbSet<ScheduledTask> ScheduledTasks => Set<ScheduledTask>();
 
         /// <summary>
+        /// Gets the UniFi firewall zones.
+        /// </summary>
+        public DbSet<FirewallZone> FirewallZones => Set<FirewallZone>();
+
+        /// <summary>
+        /// Gets the UniFi firewall policies.
+        /// </summary>
+        public DbSet<FirewallPolicy> FirewallPolicies => Set<FirewallPolicy>();
+
+        /// <summary>
         /// Configures keys, indexes and relationships.
         /// </summary>
         /// <param name="modelBuilder">The model builder.</param>
@@ -154,6 +164,11 @@ namespace HoLaMap.Data
             modelBuilder.Entity<ScheduledTask>().HasIndex(task => new { task.Source, task.ExternalId }).IsUnique();
             modelBuilder.Entity<ScheduledTask>().Property(task => task.Source).HasConversion<string>();
             modelBuilder.Entity<ScheduledTask>().HasOne(task => task.Device).WithMany().HasForeignKey(task => task.DeviceId).OnDelete(DeleteBehavior.SetNull);
+            modelBuilder.Entity<FirewallZone>().HasIndex(zone => zone.UniFiId).IsUnique();
+            modelBuilder.Entity<FirewallPolicy>().HasIndex(policy => policy.UniFiId).IsUnique();
+            modelBuilder.Entity<FirewallPolicy>().HasOne(policy => policy.SourceZone).WithMany(zone => zone.Policies).HasForeignKey(policy => policy.SourceZoneId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<FirewallPolicy>().HasOne(policy => policy.DestinationZone).WithMany().HasForeignKey(policy => policy.DestinationZoneId).OnDelete(DeleteBehavior.Cascade);
+            modelBuilder.Entity<FirewallPolicy>().Property(policy => policy.Action).HasConversion<string>();
         }
     }
 }

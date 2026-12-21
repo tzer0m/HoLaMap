@@ -2058,3 +2058,70 @@ body:has(.map-layout) .details::-webkit-scrollbar {
     opacity: 0.4;
     cursor: default;
 }
+
+/* The Firewall view: zones as boxes, the Internet in blue, allowed rules in green and blocked ones in red, with the ports on a plate beside the line. */
+.map-node.internet .map-node-box {
+    fill: #14324a;
+    stroke: #4fa3e0;
+}
+
+.swatch.box-internet {
+    background: #14324a;
+    border-color: #4fa3e0;
+}
+
+.firewall-zone {
+    cursor: pointer;
+}
+
+.firewall-empty {
+    fill: #6b7391;
+    font-size: 11px;
+    text-anchor: middle;
+}
+
+.map-edge.firewall-rule .map-edge-line {
+    stroke-width: 2;
+}
+
+.map-edge.firewall-rule:hover .map-edge-line {
+    stroke-width: 3;
+}
+
+.map-edge.firewall-rule.allow .map-edge-line,
+.swatch-firewall.allow {
+    stroke: #5cb85c;
+}
+
+.map-edge.firewall-rule.block .map-edge-line,
+.swatch-firewall.block {
+    stroke: #e05252;
+}
+
+.firewall-arrow-carrier {
+    fill: none;
+    stroke: none;
+}
+
+.firewall-arrow.allow {
+    fill: #5cb85c;
+}
+
+.firewall-arrow.block {
+    fill: #e05252;
+}
+
+.firewall-label {
+    fill: #c8ccd8;
+    font-size: 11px;
+}
+
+.firewall-label-plate {
+    fill: #1b1f27;
+}
+
+.swatch-firewall {
+    width: 18px;
+    height: 10px;
+    stroke-width: 2;
+}

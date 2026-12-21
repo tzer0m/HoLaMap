@@ -3,7 +3,7 @@ using Microsoft.Extensions.Options;
 namespace HoLaMap.UniFi
 {
     /// <summary>
-    /// Background worker that runs the UniFi sync on an interval.
+    /// Background worker that runs the UniFi sync, then the firewall sync, on an interval.
     /// </summary>
     /// <param name="scopeFactory">Factory for creating a scope per sync.</param>
     /// <param name="options">The UniFi settings.</param>
@@ -30,6 +30,18 @@ namespace HoLaMap.UniFi
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     logger.LogError(exception, "UniFi sync failed");
+                }
+                // The firewall comes from the Integration API, so it's synced on its own and a failure there doesn't stop the devices.
+                try
+                {
+                    using IServiceScope scope = scopeFactory.CreateScope();
+                    FirewallSyncService firewall = scope.ServiceProvider.GetRequiredService<FirewallSyncService>();
+                    (int zones, int policies) = await firewall.SyncAsync(stoppingToken);
+                    logger.LogInformation("UniFi firewall sync completed with {Zones} zones and {Policies} policies", zones, policies);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    logger.LogError(exception, "UniFi firewall sync failed");
                 }
             }
             while (await timer.WaitForNextTickAsync(stoppingToken));

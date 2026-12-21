@@ -564,7 +564,75 @@
         });
     };
 
+    // The UniFi firewall's zones and the rules between them, fetched the first time the Firewall view or a device's Reachable From list needs them.
+    let firewall = null;
+    let firewallLoading = null;
+    const firewallZonesById = new Map();
+    const firewallRulesById = new Map();
+    const loadFirewall = () => firewallLoading ??= (async () => {
+        try {
+            firewall = await (await fetch(container.dataset.firewallUrl)).json();
+        } catch (error) {
+            firewall = { zones: [], rules: [] };
+        }
+        firewall.zones.forEach(zone => firewallZonesById.set(zone.id, zone));
+        firewall.rules.forEach(rule => firewallRulesById.set(rule.id, rule));
+        return firewall;
+    })();
+    // A device's zone, from the network its IP is in. The Default network has no VLAN of its own, so it counts as VLAN 1.
+    const firewallZoneOf = node => {
+        const network = node?.ip ? raw.networks.find(item => item.subnet && inSubnet(node.ip, item.subnet)) : null;
+        return network ? firewall.zones.find(zone => !zone.internet && zone.vlanIds.includes(network.vlanId ?? 1)) ?? null : null;
+    };
+    const firewallEndText = end => end.label || `Anything in ${firewallZonesById.get(end.zone)?.name ?? 'Unknown'}`;
+    const firewallPortsText = rule => [rule.protocol, rule.ports].filter(part => part).join(' ');
+    const firewallRuleMeta = rule => [rule.action === 'Allow' ? '' : rule.action, firewallPortsText(rule), rule.return ? 'With Replies' : '', rule.limited ? 'Limited' : ''].filter(part => part).join(' · ');
+    const firewallRuleButton = (rule, text) => button(text ?? `${firewallEndText(rule.source)} → ${firewallEndText(rule.destination)}`, () => follow('firewall', 'edge', rule.id, () => showFirewallRule(rule.id), () => focusEdges([graph.edges.find(edge => edge.id === rule.id) ?? { id: rule.id, source: '', target: '' }])));
+    const firewallZoneButton = zoneId => button(firewallZonesById.get(zoneId)?.name ?? 'Unknown', () => follow('firewall', 'node', zoneId, () => showFirewallZone(zoneId), () => focusNode(zoneId)));
+    const showFirewallZone = zoneId => {
+        const zone = firewallZonesById.get(zoneId);
+        heading(zone.name, [[zone.internet ? 'Internet' : 'Firewall Zone']]);
+        if (!zone.internet) {
+            rows(section(), [['Networks', raw.networks.filter(network => zone.vlanIds.includes(network.vlanId ?? 1)).map(network => network.name).join(', ')], ['Within the Zone', zone.selfAllowed ? 'Allowed' : 'Blocked']]);
+        }
+        // The rules into and out of the zone, each opening the rule on the Firewall view.
+        [['Rules In', rule => rule.destination.zone === zoneId], ['Rules Out', rule => rule.source.zone === zoneId]].forEach(([title, test]) => {
+            const list = firewall.rules.filter(test);
+            if (!list.length) {
+                return;
+            }
+            const items = element('ul', 'details-list');
+            list.forEach(rule => {
+                const item = element('li');
+                item.append(firewallRuleButton(rule));
+                meta(item, firewallRuleMeta(rule));
+                items.append(item);
+            });
+            section(title).append(items);
+        });
+    };
+    const showFirewallRule = ruleId => {
+        const rule = firewallRulesById.get(ruleId);
+        heading(rule.name, [[rule.action, rule.action === 'Allow' ? 'online' : 'offline'], [rule.default ? 'Zone Default' : `${rule.origin} Policy`]]);
+        const end = item => item.device && rawById.has(item.device) ? deviceButton(item.device) : firewallEndText(item);
+        rows(section(), [
+            ['From', end(rule.source)],
+            ['From Zone', firewallZoneButton(rule.source.zone)],
+            ['To', end(rule.destination)],
+            ['To Zone', firewallZoneButton(rule.destination.zone)],
+            ['Protocol', rule.protocol || 'Any'],
+            ['Ports', rule.ports || 'Any'],
+            ['Source Ports', rule.sourcePorts],
+            ['Replies', rule.return ? 'Allowed' : 'Not Allowed'],
+            ['Also Filtered By', rule.limited]
+        ]);
+    };
+
     const showDevice = nodeId => {
+        if (firewallZonesById.has(nodeId)) {
+            showFirewallZone(nodeId);
+            return;
+        }
         if (zonesById.has(nodeId)) {
             showZone(nodeId);
             return;
@@ -742,6 +810,33 @@
                 items.append(item);
             });
             scheduled.append(items);
+        });
+
+        // What can reach it through the UniFi firewall: its own zone when that's allowed, and the rules into its zone that cover it, whole-zone or naming it.
+        const reachable = section('Reachable From');
+        loadFirewall().then(() => {
+            const zone = firewallZoneOf(node);
+            if (!zone) {
+                reachable.remove();
+                return;
+            }
+            const items = element('ul', 'details-list');
+            if (zone.selfAllowed) {
+                const item = element('li');
+                item.append(button(`Anything in ${zone.name}`, () => follow('firewall', 'node', zone.id, () => showFirewallZone(zone.id), () => focusNode(zone.id))));
+                meta(item, 'Zone Default');
+                items.append(item);
+            }
+            firewall.rules.filter(rule => rule.action === 'Allow' && rule.destination.zone === zone.id && (rule.destination.device ? rule.destination.device === nodeId : !rule.destination.label)).forEach(rule => {
+                const item = element('li');
+                item.append(firewallRuleButton(rule, firewallEndText(rule.source)));
+                meta(item, [firewallPortsText(rule) || 'Any Port', rule.limited ? 'Limited' : ''].filter(part => part).join(' · '));
+                items.append(item);
+            });
+            if (!items.children.length) {
+                items.append(element('li', null, `Nothing outside ${zone.name}`));
+            }
+            reachable.append(items);
         });
 
         if (node.ports.length) {
@@ -2265,6 +2360,156 @@
         return true;
     };
 
+    // The Firewall view: each zone a box holding its devices, the Internet a chip, and a line for each rule between the zones or devices it names.
+    // A device a rule names that the map doesn't otherwise show, like a speaker on Wi-Fi with no room, joins the rule's zone.
+    // Devices with no lines of their own sit in a grid at the bottom of their zone, so a busy zone stays compact.
+    const firewallView = () => {
+        const nodes = [];
+        const plain = { room: '', rack: '', ports: [] };
+        firewall.zones.filter(zone => zone.internet).forEach(zone => nodes.push({ ...plain, id: zone.id, label: zone.name, kind: 'internet', online: true }));
+        const boxes = new Map(firewall.zones.filter(zone => !zone.internet).map(zone => [zone.id, { id: zone.id, label: zone.name, members: [], rest: [] }]));
+        const placed = new Map();
+        const labels = new Map();
+        raw.nodes.forEach(node => {
+            const zone = firewallZoneOf(node);
+            if (zone && boxes.has(zone.id)) {
+                placed.set(node.id, zone.id);
+            }
+        });
+        firewall.rules.flatMap(rule => [rule.source, rule.destination]).filter(end => end.device && boxes.has(end.zone)).forEach(end => {
+            labels.set(end.device, end.label);
+            if (!placed.has(end.device)) {
+                placed.set(end.device, end.zone);
+            }
+        });
+        const endId = end => end.device && placed.has(end.device) ? end.device : end.zone;
+        // A line from a device to its own zone's box, or the other way, would loop inside the box, so it's left to the details.
+        const edges = firewall.rules.map(rule => ({ id: rule.id, source: endId(rule.source), target: endId(rule.destination), rule: rule, online: true })).filter(edge => edge.source !== edge.target && placed.get(edge.source) !== edge.target && placed.get(edge.target) !== edge.source);
+        const linked = new Set(edges.flatMap(edge => [edge.source, edge.target]));
+        [...placed.entries()].map(([nodeId, zoneId]) => [rawById.get(nodeId) ?? { id: nodeId, label: labels.get(nodeId) ?? 'Unknown', kind: 'client', online: true }, zoneId]).sort(([a], [b]) => a.label.localeCompare(b.label)).forEach(([node, zoneId]) => {
+            nodes.push({ ...plain, ...node, ports: [] });
+            boxes.get(zoneId)[linked.has(node.id) ? 'members' : 'rest'].push(node.id);
+        });
+        return { ...raw, nodes: nodes, edges: edges, boxes: [...boxes.values()] };
+    };
+    // Moves a line sideways by a distance, keeping its corners square, for the pair of lines drawn when replies are allowed.
+    const offsetLine = (points, distance) => {
+        const normal = (from, to) => {
+            const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+            return { x: -(to.y - from.y) / length, y: (to.x - from.x) / length };
+        };
+        return points.map((point, index) => {
+            const before = index > 0 ? normal(points[index - 1], point) : null;
+            const after = index < points.length - 1 ? normal(point, points[index + 1]) : null;
+            const shift = before && after ? (Math.abs(before.x - after.x) < 0.001 && Math.abs(before.y - after.y) < 0.001 ? before : { x: before.x + after.x, y: before.y + after.y }) : before ?? after;
+            return { x: point.x + shift.x * distance, y: point.y + shift.y * distance };
+        });
+    };
+    // The point halfway along a line, for its label.
+    const halfway = points => {
+        let remaining = pathLength(points) / 2;
+        for (let i = 1; i < points.length; i++) {
+            const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+            if (length >= remaining && length > 0) {
+                return { x: points[i - 1].x + (points[i].x - points[i - 1].x) * remaining / length, y: points[i - 1].y + (points[i].y - points[i - 1].y) * remaining / length };
+            }
+            remaining -= length;
+        }
+        return points[0];
+    };
+    // Laid out by ELK left to right, with the lines routed between the zone boxes and the devices inside them.
+    const drawFirewall = async (layers, bounds, id) => {
+        const chip = node => ({ id: node.id, ...chipSize(node) });
+        const grids = new Map(graph.boxes.filter(box => box.rest.length).map(box => {
+            const columns = Math.min(3, box.rest.length);
+            const cell = Math.max(...box.rest.map(nodeId => chipSize(nodesById.get(nodeId)).width));
+            const count = Math.ceil(box.rest.length / columns);
+            return [box.id, { columns: columns, cell: cell, width: columns * cell + (columns - 1) * stackGap, height: count * chipHeight + (count - 1) * stackGap }];
+        }));
+        const zoneBox = box => box.members.length || box.rest.length ? {
+            id: box.id,
+            layoutOptions: { 'elk.padding': `[top=${roomHeader},left=${roomPadding},bottom=${roomPadding},right=${roomPadding}]`, 'elk.spacing.nodeNode': String(stackGap) },
+            children: [...box.members.map(member => chip(nodesById.get(member))), ...(grids.has(box.id) ? [{ id: `${box.id}:grid`, width: grids.get(box.id).width, height: grids.get(box.id).height }] : [])]
+        } : { id: box.id, width: roundUp(textWidth(box.label, true) + 40, 8), height: roomHeader + chipHeight + roomPadding };
+        const layout = await new ELK().layout({
+            id: 'root',
+            layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': 'RIGHT', 'elk.edgeRouting': 'ORTHOGONAL', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.layered.spacing.nodeNodeBetweenLayers': '100', 'elk.spacing.nodeNode': '30', 'elk.spacing.edgeEdge': '10', 'elk.layered.thoroughness': '25', 'elk.padding': '[top=0,left=0,bottom=0,right=0]' },
+            children: [...graph.nodes.filter(node => node.kind === 'internet').map(chip), ...graph.boxes.map(zoneBox)],
+            edges: graph.edges.map(edge => ({ id: edge.id, sources: [edge.source], targets: [edge.target] }))
+        });
+        if (id !== renderId) {
+            return false;
+        }
+        const placed = new Map();
+        const walk = (box, x, y) => (box.children ?? []).forEach(child => {
+            placed.set(child.id, { x: x + child.x, y: y + child.y, width: child.width, height: child.height });
+            walk(child, x + child.x, y + child.y);
+        });
+        walk(layout, 0, 0);
+        const defs = create('defs', {}, layers.boxes);
+        ['allow', 'block'].forEach(kind => create('path', { d: 'M 0 0 L 10 5 L 0 10 z', class: `firewall-arrow ${kind}` }, create('marker', { id: `firewall-arrow-${kind}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: 'userSpaceOnUse', orient: 'auto' }, defs)));
+        graph.boxes.forEach(box => {
+            const at = placed.get(box.id);
+            const group = create('g', { class: 'firewall-zone', 'data-node': box.id }, layers.boxes);
+            drawRoom(box.label, at.x, at.y, at.width, at.height, group);
+            if (!box.members.length && !box.rest.length) {
+                create('text', { x: at.x + at.width / 2, y: at.y + roomHeader + chipHeight / 2 + 4, class: 'firewall-empty' }, group).textContent = 'No Devices';
+            }
+            group.addEventListener('click', event => {
+                event.stopPropagation();
+                showFirewallZone(box.id);
+                focusNode(box.id);
+            });
+        });
+        (layout.edges ?? []).forEach(layoutEdge => {
+            const edge = graph.edges.find(item => item.id === layoutEdge.id);
+            const origin = placed.get(layoutEdge.container) ?? { x: 0, y: 0 };
+            const kind = edge.rule.action === 'Allow' ? 'allow' : 'block';
+            (layoutEdge.sections ?? []).forEach(section => {
+                const clean = tidy([section.startPoint, ...(section.bendPoints ?? []), section.endPoint].map(point => ({ x: point.x + origin.x, y: point.y + origin.y })));
+                const group = create('g', { class: `map-edge firewall-rule ${kind}`, 'data-edge': edge.id }, layers.edges);
+                create('path', { d: roundedPath(clean), class: 'map-edge-hit' }, group);
+                // Allowed with replies is a pair of lines, with the arrow between them showing which way connections start.
+                if (edge.rule.return) {
+                    [-2, 2].forEach(distance => {
+                        const side = offsetLine(clean, distance);
+                        traced(create('path', { d: roundedPath(side), class: 'map-edge-line' }, group), side);
+                    });
+                    create('path', { d: roundedPath(clean), class: 'firewall-arrow-carrier', 'marker-end': `url(#firewall-arrow-${kind})` }, group);
+                } else {
+                    traced(create('path', { d: roundedPath(clean), class: 'map-edge-line', 'marker-end': `url(#firewall-arrow-${kind})` }, group), clean);
+                }
+                const text = firewallPortsText(edge.rule);
+                if (text) {
+                    const middle = halfway(clean);
+                    drawTitle(text, middle.x + 6, middle.y - 5, 11, 'firewall-label-plate', 'firewall-label', layers.labels);
+                }
+                group.addEventListener('click', event => {
+                    event.stopPropagation();
+                    showFirewallRule(edge.id);
+                    focusEdges([edge]);
+                });
+            });
+        });
+        // Devices with lines go where ELK put them. The rest fill their zone's grid row by row, each as wide as the widest.
+        graph.boxes.forEach(box => {
+            box.members.forEach(member => {
+                const at = placed.get(member);
+                drawNode(nodesById.get(member), at.x, at.y, at.width, at.height, layers.nodes, true);
+            });
+            const grid = grids.get(box.id);
+            const at = placed.get(`${box.id}:grid`);
+            box.rest.forEach((member, index) => drawNode(nodesById.get(member), at.x + (index % grid.columns) * (grid.cell + stackGap), at.y + Math.floor(index / grid.columns) * (chipHeight + stackGap), grid.cell, chipHeight, layers.nodes, true));
+        });
+        graph.nodes.filter(node => node.kind === 'internet').forEach(node => {
+            const at = placed.get(node.id);
+            drawNode(node, at.x, at.y, at.width, at.height, layers.nodes, true);
+        });
+        bounds.width = layout.width;
+        bounds.height = layout.height;
+        return true;
+    };
+
     // The All view also gets the service links, drawn as single-style dependency lines that only show while a service at either end is selected.
     // Each tunnel also gets lines to the services it exposes, shown the same way, from its cloudflared service, or from its device when it has none.
     // A tunnel with no cloudflared service that's built into the service it exposes, like Uptime Kuma's, would only loop back to its own device, so it gets no line.
@@ -2637,6 +2882,8 @@
         if (lines.some(edge => edge.poE || edge.injector)) {
             shown.add('poe');
         }
+        // The Firewall view's lines: allowed, allowed with replies, and blocked.
+        graph.edges.filter(edge => edge.rule).forEach(edge => shown.add(edge.rule.action !== 'Allow' ? 'fw-block' : edge.rule.return ? 'fw-return' : 'fw-allow'));
         if (mode !== 'floorplan') {
             graph.nodes.forEach(node => node.ports.forEach(port => shown.add(port.style)));
         }
@@ -2805,19 +3052,29 @@
                 return;
             }
         }
+        if (mode === 'firewall' && !firewall) {
+            await loadFirewall();
+            if (id !== renderId) {
+                return;
+            }
+        }
         if ((mode === 'services' || mode === 'all' || mode === 'cloudflare') && !services) {
             await loadServices();
             if (id !== renderId) {
                 return;
             }
         }
-        useView(mode === 'cloudflare' ? cloudflareView() : mode === 'services' ? servicesView() : mode === 'network' ? (vlanSelect.value ? vlanView(vlanSelect.value) : raw) : mode === 'zigbee' ? zigbeeView() : mode === 'all' ? withServices(withZigbee()) : withZigbee(false));
+        useView(mode === 'firewall' ? firewallView() : mode === 'cloudflare' ? cloudflareView() : mode === 'services' ? servicesView() : mode === 'network' ? (vlanSelect.value ? vlanView(vlanSelect.value) : raw) : mode === 'zigbee' ? zigbeeView() : mode === 'all' ? withServices(withZigbee()) : withZigbee(false));
         tabs.querySelectorAll('button').forEach(button => button.classList.toggle('active', button.dataset.view === mode));
         updateKey(mode);
         vlanSelect.hidden = mode !== 'network' || !raw.networks.length;
         zigbeeSelect.hidden = mode !== 'zigbee';
         servicesSelect.hidden = mode !== 'services';
         details.textContent = defaultDetails;
+        if (mode === 'firewall' && !firewall.zones.length) {
+            showMessage('No firewall zones yet. They come from UniFi\'s Integration API, using the same API key as the device sync.');
+            return;
+        }
         if (mode === 'cloudflare' && !graph.nodes.length) {
             showMessage('No tunnels yet. They come from Cloudflare once its account ID and API token are set.');
             return;
@@ -2851,7 +3108,11 @@
         labelLayer = layers.labels;
         const bounds = { width: 0, height: 0 };
 
-        if (mode === 'cloudflare') {
+        if (mode === 'firewall') {
+            if (!await drawFirewall(layers, bounds, id)) {
+                return;
+            }
+        } else if (mode === 'cloudflare') {
             if (!await drawCloudflare(layers, bounds, id)) {
                 return;
             }
@@ -2997,7 +3258,7 @@
         }
     };
 
-    const modes = ['all', 'floorplan', 'network', 'zigbee', 'services', 'cloudflare'];
+    const modes = ['all', 'floorplan', 'network', 'zigbee', 'services', 'cloudflare', 'firewall'];
     let stored = null;
     try {
         stored = localStorage.getItem('holamap.view');
