@@ -2418,23 +2418,17 @@
         });
         return { ...raw, nodes: nodes, edges: lines, boxes: [...boxes.values()], placed: placed };
     };
-    // Laid out by hand: Internal, which nearly every rule points at, across the bottom, the other zones and the Internet in a row above it, and the lines curving through the channel between.
-    // Devices with lines sit on the side of their box facing the channel, ordered by where their lines go, and the rest fill a grid behind them.
-    // Rules with the same destination, ports and action share one line into it, fanning in from their sources, labelled once.
+    // Laid out by hand: Internal, which nearly every rule points at, across the bottom, the other zones and the Internet in a row above it, and the lines running through the channel between.
+    // The row above and the devices with lines are ordered so lines cross as little as possible: each zone sits over the devices its lines go to, and each device under the zones its lines come from.
+    // Every line drops from its source to a track of its own in the channel, runs across, and goes straight into its destination, square-cornered like the cables on the other views.
+    // Rules with the same destination, ports and action share the last stretch into it, labelled once.
+    // Lines for a whole zone come out of or go into the side of its box, in their own colour, so they can't be mistaken for lines to the device above them.
     const drawFirewall = async (layers, bounds) => {
-        const gap = 40;
+        // The gap after each item in the top row, widened later to fit the lanes of the zone lines running down between them.
+        const gapAfter = new Map();
         const hub = graph.boxes.find(box => box.label === 'Internal') ?? graph.boxes.toSorted((a, b) => graph.edges.filter(edge => graph.placed.get(edge.target) === b.id || edge.target === b.id).length - graph.edges.filter(edge => graph.placed.get(edge.target) === a.id || edge.target === a.id).length)[0];
         const internet = graph.nodes.find(node => node.kind === 'internet');
         const zoneOf = itemId => graph.placed.get(itemId) ?? itemId;
-        // Zones in the top row go in a chain, each next to the one it shares the most lines with.
-        const links = (a, b) => graph.edges.filter(edge => (zoneOf(edge.source) === a && zoneOf(edge.target) === b) || (zoneOf(edge.source) === b && zoneOf(edge.target) === a)).length;
-        const others = graph.boxes.filter(box => box !== hub);
-        const row = [];
-        while (others.length) {
-            const last = row.at(-1);
-            others.sort((a, b) => (last ? links(last.id, b.id) - links(last.id, a.id) : 0) || graph.edges.filter(edge => zoneOf(edge.source) === b.id || zoneOf(edge.target) === b.id).length - graph.edges.filter(edge => zoneOf(edge.source) === a.id || zoneOf(edge.target) === a.id).length);
-            row.push(others.shift());
-        }
         // Each box's size, from its grid of chips: three columns, or five for the hub, all as wide as the widest chip.
         const tagWidth = 58;
         const sized = box => {
@@ -2445,38 +2439,79 @@
             const width = Math.max(roundUp(textWidth(box.label, true) + 24 + (box.internet ? tagWidth : 0), 8), columns * cell + (columns - 1) * stackGap + 2 * roomPadding);
             return { ...box, columns: columns, cell: cell, width: width, height: roomHeader + Math.max(1, rows) * (chipHeight + stackGap) - stackGap + roomPadding };
         };
-        const top = [...(internet ? [{ id: internet.id, chip: true, ...chipSize(internet) }] : []), ...row.map(sized)];
+        let top = [...(internet ? [{ id: internet.id, chip: true, ...chipSize(internet) }] : []), ...graph.boxes.filter(box => box !== hub).map(sized)];
         const bottom = hub ? sized(hub) : null;
         const topHeight = Math.max(0, ...top.map(item => item.height));
-        const topWidth = top.reduce((sum, item) => sum + item.width, 0) + Math.max(0, top.length - 1) * gap;
-        const channel = Math.max(140, 60 + graph.edges.length * 8);
-        const width = Math.max(topWidth, bottom?.width ?? 0);
+        let width = 0;
         const spots = new Map();
-        let x = (width - topWidth) / 2;
-        top.forEach(item => {
-            spots.set(item.id, { ...item, x: x, y: topHeight - item.height, facing: 1 });
-            x += item.width + gap;
-        });
-        if (bottom) {
-            spots.set(bottom.id, { ...bottom, x: (width - bottom.width) / 2, y: topHeight + channel, facing: -1 });
-        }
-        // The chips in each box: the ones with lines in the row nearest the channel, ordered by where their lines go, then the rest.
         const centreX = itemId => {
-            const spot = spots.get(zoneOf(itemId));
+            const spot = spots.get(itemId) ?? spots.get(zoneOf(itemId));
             return spot ? spot.x + spot.width / 2 : 0;
         };
-        [...spots.values()].filter(spot => !spot.chip).forEach(spot => {
-            const towards = member => {
-                const ends = graph.edges.filter(edge => edge.source === member || edge.target === member).map(edge => centreX(edge.source === member ? edge.target : edge.source));
-                return ends.reduce((sum, value) => sum + value, 0) / Math.max(1, ends.length);
-            };
-            const linked = spot.linked.toSorted((a, b) => towards(a) - towards(b));
+        const otherEnds = itemId => graph.edges.filter(edge => edge.source === itemId || edge.target === itemId).map(edge => edge.source === itemId ? edge.target : edge.source);
+        const average = values => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
+        const placeTop = () => {
+            const topWidth = top.reduce((sum, item, index) => sum + item.width + (index < top.length - 1 ? gapAfter.get(item.id) ?? 40 : 0), 0);
+            width = Math.max(topWidth, bottom?.width ?? 0);
+            let x = (width - topWidth) / 2;
+            top.forEach(item => {
+                spots.set(item.id, { ...item, x: x, y: topHeight - item.height, facing: 1 });
+                x += item.width + (gapAfter.get(item.id) ?? 40);
+            });
+        };
+        // The chips in a box: the ones with lines in the row nearest the channel, each in the column nearest where its lines go without changing their order, then the rest.
+        const placeChips = spot => {
+            const wanted = member => average(otherEnds(member).map(centreX)) ?? 0;
+            const linked = spot.linked.map(member => ({ member: member, x: wanted(member) })).sort((a, b) => a.x - b.x);
+            const columnX = column => spot.x + roomPadding + column * (spot.cell + stackGap) + spot.cell / 2;
+            const columns = [];
+            if (linked.length <= spot.columns) {
+                // Picks increasing columns that keep the chips as close as possible to where they want to be.
+                const cost = Array.from({ length: linked.length + 1 }, () => Array(spot.columns + 1).fill(Infinity));
+                const choice = Array.from({ length: linked.length + 1 }, () => Array(spot.columns + 1).fill(false));
+                cost[linked.length].fill(0);
+                for (let i = linked.length - 1; i >= 0; i--) {
+                    for (let column = spot.columns - 1; column >= 0; column--) {
+                        const take = Math.abs(columnX(column) - linked[i].x) + cost[i + 1][column + 1];
+                        const skip = cost[i][column + 1];
+                        cost[i][column] = Math.min(take, skip);
+                        choice[i][column] = take <= skip;
+                    }
+                }
+                for (let i = 0, column = 0; i < linked.length; column++) {
+                    if (choice[i][column]) {
+                        columns.push(column);
+                        i++;
+                    }
+                }
+            } else {
+                linked.forEach((_, index) => columns.push(index));
+            }
             const linkedRows = Math.ceil(linked.length / spot.columns);
             const restRows = Math.ceil(spot.members.length / spot.columns);
             const place = (member, rowIndex, column) => spots.set(member, { x: spot.x + roomPadding + column * (spot.cell + stackGap), y: spot.y + roomHeader + rowIndex * (chipHeight + stackGap), width: spot.cell, height: chipHeight, facing: spot.facing, chip: true, box: spot.id });
-            linked.forEach((member, index) => place(member, spot.facing > 0 ? restRows + Math.floor(index / spot.columns) : Math.floor(index / spot.columns), index % spot.columns));
+            linked.forEach((item, index) => place(item.member, spot.facing > 0 ? restRows + Math.floor(columns[index] / spot.columns) : Math.floor(columns[index] / spot.columns), columns[index] % spot.columns));
             spot.members.forEach((member, index) => place(member, spot.facing > 0 ? Math.floor(index / spot.columns) : linkedRows + Math.floor(index / spot.columns), index % spot.columns));
-        });
+        };
+        const channelTop = topHeight;
+        const placeAll = () => {
+            placeTop();
+            if (bottom) {
+                spots.set(bottom.id, { ...bottom, x: (width - bottom.width) / 2, y: 0, facing: -1 });
+            }
+            [...spots.values()].filter(spot => spot.members).forEach(placeChips);
+        };
+        // A few rounds of moving each zone above the average of where its lines land in the hub, and the hub's devices under their sources.
+        placeAll();
+        for (let round = 0; round < 4; round++) {
+            const inHub = itemId => zoneOf(itemId) === hub?.id;
+            const pull = item => {
+                const ids = [item.id, ...(item.linked ?? [])];
+                return average(ids.flatMap(itemId => otherEnds(itemId).filter(inHub).map(centreX))) ?? centreX(item.id);
+            };
+            top = top.map(item => ({ item: item, x: pull(item) })).sort((a, b) => a.x - b.x).map(entry => entry.item);
+            placeAll();
+        }
 
         // Lines into the same place with the same ports and action are one group. Each group, and each line's source, gets its own point along the edge facing the channel.
         const groups = new Map();
@@ -2484,24 +2519,105 @@
             const key = [edge.target, edge.rule.action, edge.rule.protocol, edge.rule.ports, edge.rule.return].join('|');
             groups.set(key, [...(groups.get(key) ?? []), edge]);
         });
-        const attachments = new Map();
-        const attach = (itemId, key, otherX) => attachments.set(itemId, [...(attachments.get(itemId) ?? []), { key: key, otherX: otherX }]);
-        [...groups.entries()].forEach(([key, edges]) => {
-            attach(edges[0].target, `in:${key}`, edges.reduce((sum, edge) => sum + centreX(edge.source), 0) / edges.length);
-            edges.forEach(edge => attach(edge.source, `out:${edge.id}`, centreX(edge.target)));
-        });
-        // Each point also knows where its box's edge is, so lines into a box run straight in from just outside it, and which of the lines in it is, so labels can be stacked.
         const points = new Map();
-        attachments.forEach((list, itemId) => {
-            const spot = spots.get(itemId);
-            const box = spots.get(spot.box) ?? spot;
-            const edge = spot.facing > 0 ? box.y + box.height : box.y;
-            list.sort((a, b) => a.otherX - b.otherX).forEach((item, index) => points.set(item.key, { x: spot.x + spot.width * (index + 1) / (list.length + 1), y: spot.facing > 0 ? spot.y + spot.height : spot.y, facing: spot.facing, edge: edge, order: list.filter(other => other.key.startsWith('in:')).indexOf(item) }));
+        const placePoints = () => {
+            const attachments = new Map();
+            const attach = (itemId, key, otherX) => attachments.set(itemId, [...(attachments.get(itemId) ?? []), { key: key, otherX: otherX }]);
+            groups.forEach((edges, key) => {
+                attach(edges[0].target, `in:${key}`, average(edges.map(edge => centreX(edge.source))));
+                edges.forEach(edge => attach(edge.source, `out:${edge.id}`, centreX(edge.target)));
+            });
+            // Each point also knows where its box's edge is, so lines run straight in from just outside it, and which of the lines in it is, so labels can be stacked.
+            // A whole zone's points are on the sides of its box instead, on the side facing the other end, each with its own lane just outside: the outermost lane meets the box furthest from the channel, so they don't cross.
+            points.clear();
+            attachments.forEach((list, itemId) => {
+                const spot = spots.get(itemId);
+                if (spot.members) {
+                    [-1, 1].forEach(side => {
+                        const centre = spot.x + spot.width / 2;
+                        list.filter(item => side < 0 ? item.otherX < centre : item.otherX >= centre).sort((a, b) => side < 0 ? b.otherX - a.otherX : a.otherX - b.otherX).forEach((item, index) => {
+                            const x = side < 0 ? spot.x : spot.x + spot.width;
+                            const y = spot.facing > 0 ? spot.y + spot.height - 12 - index * 10 : spot.y + 12 + index * 10;
+                            points.set(item.key, { x: x, y: y, facing: spot.facing, side: side, lane: x + side * (14 + index * 8), order: 0, box: itemId, index: index });
+                        });
+                    });
+                    return;
+                }
+                const box = spots.get(spot.box) ?? spot;
+                const edge = spot.facing > 0 ? box.y + box.height : box.y;
+                list.sort((a, b) => a.otherX - b.otherX).forEach((item, index) => points.set(item.key, { x: spot.x + spot.width * (index + 1) / (list.length + 1), y: spot.facing > 0 ? spot.y + spot.height : spot.y, facing: spot.facing, edge: edge, order: list.filter(other => other.key.startsWith('in:')).indexOf(item) }));
+            });
+        };
+        placePoints();
+        // Widens each gap in the top row to fit the lanes either side of it, then places everything again.
+        const lanes = (itemId, side) => [...points.values()].filter(point => point.box === itemId && point.side === side).length;
+        top.forEach((item, index) => {
+            const next = top[index + 1];
+            if (next) {
+                const right = lanes(item.id, 1);
+                const left = lanes(next.id, -1);
+                gapAfter.set(item.id, Math.max(40, (right ? 14 + (right - 1) * 8 : 0) + (left ? 14 + (left - 1) * 8 : 0) + 16));
+            }
+        });
+        placeAll();
+        placePoints();
+        // The hub's zone lanes run up past the top row, so each steps further out until it's clear of every other line going up and down, and no two lines share a run.
+        const taken = [...points.values()].filter(point => !(point.side && point.facing < 0)).map(point => point.side ? point.lane : point.x);
+        [-1, 1].forEach(side => {
+            let last = null;
+            [...points.values()].filter(point => point.side === side && point.facing < 0).sort((a, b) => a.index - b.index).forEach(point => {
+                let lane = last === null ? point.lane : Math.max(side * point.lane, side * (last + side * 8)) * side;
+                while (taken.some(x => Math.abs(x - lane) < 6)) {
+                    lane += side * 8;
+                }
+                point.lane = lane;
+                taken.push(lane);
+                last = lane;
+            });
         });
 
+        // Tracks: lines between two zones in the top row take the ones nearest it, shortest first. Lines between the rows follow, those heading right before those heading left,
+        // each set ordered so lines heading the same way don't cross: heading right, the one starting furthest right goes highest, and heading left the one starting furthest left.
+        const routes = [];
+        groups.forEach((edges, key) => {
+            const end = points.get(`in:${key}`);
+            const join = end.side ? { x: end.lane, y: end.y, facing: end.facing, side: end.side } : { x: end.x, y: end.edge + end.facing * 18, facing: end.facing };
+            edges.forEach(edge => routes.push({ edge: edge, from: points.get(`out:${edge.id}`), join: join }));
+        });
+        const across = routes.filter(route => route.from.facing === route.join.facing).sort((a, b) => Math.abs(a.join.x - a.from.x) - Math.abs(b.join.x - b.from.x));
+        const between = routes.filter(route => route.from.facing !== route.join.facing).map(route => {
+            const upper = route.from.facing > 0 ? route.from : route.join;
+            const lower = route.from.facing > 0 ? route.join : route.from;
+            route.upperX = upper.lane ?? upper.x;
+            route.right = (lower.lane ?? lower.x) > route.upperX;
+            return route;
+        });
+        const ordered = [...across, ...between.filter(route => route.right).sort((a, b) => b.upperX - a.upperX), ...between.filter(route => !route.right).sort((a, b) => a.upperX - b.upperX)];
+        const trackGap = 10;
+        const channel = 60 + ordered.length * trackGap;
+        if (bottom) {
+            const hubSpot = spots.get(bottom.id);
+            const shift = topHeight + channel;
+            [...spots.values()].filter(spot => spot === hubSpot || spot.box === bottom.id).forEach(spot => spot.y += shift);
+            points.forEach(point => {
+                if (point.facing < 0) {
+                    point.y += shift;
+                    point.edge = (point.edge ?? 0) + shift;
+                }
+            });
+            routes.forEach(route => {
+                if (route.join.facing < 0 && !route.join.shifted) {
+                    route.join.y += shift;
+                    route.join.shifted = true;
+                }
+            });
+        }
+        ordered.forEach((route, index) => route.track = channelTop + 30 + index * trackGap);
+
         // Boxes, with an Internet tag on each zone allowed out to it.
+        const zoneIds = new Set(graph.boxes.map(box => box.id));
         const defs = create('defs', {}, layers.boxes);
-        ['allow', 'block'].forEach(kind => create('path', { d: 'M 0 0 L 10 5 L 0 10 z', class: `firewall-arrow ${kind}` }, create('marker', { id: `firewall-arrow-${kind}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: 'userSpaceOnUse', orient: 'auto' }, defs)));
+        ['allow', 'block', 'zone'].forEach(kind => create('path', { d: 'M 0 0 L 10 5 L 0 10 z', class: `firewall-arrow ${kind}` }, create('marker', { id: `firewall-arrow-${kind}`, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 9, markerHeight: 9, markerUnits: 'userSpaceOnUse', orient: 'auto' }, defs)));
         [...spots.values()].filter(spot => spot.members).forEach(spot => {
             const group = create('g', { class: 'firewall-zone', 'data-node': spot.id }, layers.boxes);
             drawRoom(spot.label, spot.x, spot.y, spot.width, spot.height, group);
@@ -2519,29 +2635,25 @@
             });
         });
 
-        // Each line curves out of its source into the channel to its group's joining point, just outside the destination's box, and a single stem carries on in with the arrow.
-        // The ports go beside the stem, stacked when one destination has more than one.
-        const curve = (from, to) => {
-            const reach = from.facing === to.facing ? 30 + Math.min(90, Math.abs(to.x - from.x) / 6) : Math.max(40, Math.abs(to.y - from.y) / 2);
-            return [from, { x: from.x, y: from.y + from.facing * reach }, { x: to.x, y: to.y + to.facing * reach }, to];
-        };
-        const bezier = points => `M ${points[0].x} ${points[0].y} C ${points[1].x} ${points[1].y}, ${points[2].x} ${points[2].y}, ${points[3].x} ${points[3].y}`;
-        const lineClass = edge => `map-edge firewall-rule ${edge.rule.action === 'Allow' ? 'allow' : 'block'}${edge.rule.return ? '' : ' one-way'}`;
-        const arrow = edge => `url(#firewall-arrow-${edge.rule.action === 'Allow' ? 'allow' : 'block'})`;
+        const lineClass = edge => `map-edge firewall-rule ${edge.rule.action === 'Allow' ? 'allow' : 'block'}${zoneIds.has(edge.target) ? ' zone' : ''}${edge.rule.return ? '' : ' one-way'}`;
+        const arrow = edge => `url(#firewall-arrow-${edge.rule.action !== 'Allow' ? 'block' : zoneIds.has(edge.target) ? 'zone' : 'allow'})`;
+        routes.forEach(route => {
+            // A line from a zone's side first steps out to its lane.
+            const start = route.from.side ? [route.from, { x: route.from.lane, y: route.from.y }] : [route.from];
+            const clean = tidy([...start, { x: start.at(-1).x, y: route.track }, { x: route.join.x, y: route.track }, route.join]);
+            const group = create('g', { class: lineClass(route.edge), 'data-edge': route.edge.id }, layers.edges);
+            create('path', { d: roundedPath(clean), class: 'map-edge-hit' }, group);
+            traced(create('path', { d: roundedPath(clean), class: 'map-edge-line' }, group), clean);
+            group.addEventListener('click', event => {
+                event.stopPropagation();
+                showFirewallRule(route.edge.id);
+                focusEdges([route.edge]);
+            });
+        });
+        // The last stretch into each destination, shared by its group, with the arrow and the ports beside it.
         groups.forEach((edges, key) => {
             const end = points.get(`in:${key}`);
-            const join = { x: end.x, y: end.edge + end.facing * 18, facing: end.facing };
-            edges.forEach(edge => {
-                const shape = curve(points.get(`out:${edge.id}`), join);
-                const group = create('g', { class: lineClass(edge), 'data-edge': edge.id }, layers.edges);
-                create('path', { d: bezier(shape), class: 'map-edge-hit' }, group);
-                traced(create('path', { d: bezier(shape), class: 'map-edge-line' }, group), curvePoints(...shape));
-                group.addEventListener('click', event => {
-                    event.stopPropagation();
-                    showFirewallRule(edge.id);
-                    focusEdges([edge]);
-                });
-            });
+            const join = routes.find(route => route.edge === edges[0]).join;
             const stem = create('g', { class: lineClass(edges[0]), 'data-edges': edges.map(edge => edge.id).join(' ') }, layers.edges);
             const d = `M ${join.x} ${join.y} L ${end.x} ${end.y}`;
             create('path', { d: d, class: 'map-edge-hit' }, stem);
@@ -2556,7 +2668,9 @@
                 focusEdges(edges);
             });
             const text = firewallPortsText(edges[0].rule);
-            if (text) {
+            if (text && end.side) {
+                drawTitle(text, join.x + 4, join.y - 5, 11, 'firewall-label-plate', 'firewall-label', layers.labels);
+            } else if (text) {
                 drawTitle(text, join.x + 5, end.facing > 0 ? join.y + 10 + end.order * 15 : join.y - 2 - end.order * 15, 11, 'firewall-label-plate', 'firewall-label', layers.labels);
             }
         });
@@ -2940,7 +3054,7 @@
             shown.add('poe');
         }
         // The Firewall view's lines: allowed, allowed one way only, and blocked.
-        graph.edges.filter(edge => edge.rule).forEach(edge => shown.add(edge.rule.action !== 'Allow' ? 'fw-block' : edge.rule.return ? 'fw-allow' : 'fw-one-way'));
+        graph.edges.filter(edge => edge.rule).forEach(edge => shown.add(edge.rule.action !== 'Allow' ? 'fw-block' : !edge.rule.return ? 'fw-one-way' : graph.boxes.some(box => box.id === edge.target) ? 'fw-zone' : 'fw-allow'));
         if (mode !== 'floorplan') {
             graph.nodes.forEach(node => node.ports.forEach(port => shown.add(port.style)));
         }

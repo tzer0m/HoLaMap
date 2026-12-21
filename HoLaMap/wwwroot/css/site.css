@@ -2098,6 +2098,15 @@ body:has(.map-layout) .details::-webkit-scrollbar {
     stroke: #e05252;
 }
 
+.map-edge.firewall-rule.allow.zone .map-edge-line,
+.swatch-firewall.zone {
+    stroke: #b39ddb;
+}
+
+.firewall-arrow.zone {
+    fill: #b39ddb;
+}
+
 .map-edge.firewall-rule.one-way .map-edge-line,
 .swatch-firewall.one-way {
     stroke-dasharray: 6 4;
