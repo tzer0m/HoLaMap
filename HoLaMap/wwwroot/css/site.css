@@ -2059,7 +2059,7 @@ body:has(.map-layout) .details::-webkit-scrollbar {
     cursor: default;
 }
 
-/* The Firewall view: zones as boxes, the Internet in blue, allowed rules in green and blocked ones in red, with the ports on a plate beside the line. */
+/* The Firewall view: zones as boxes, the Internet in blue, allowed rules in green and blocked ones in red, dashed when replies aren't let back, with the ports on a plate beside the line. */
 .map-node.internet .map-node-box {
     fill: #14324a;
     stroke: #4fa3e0;
@@ -2098,9 +2098,22 @@ body:has(.map-layout) .details::-webkit-scrollbar {
     stroke: #e05252;
 }
 
-.firewall-arrow-carrier {
-    fill: none;
-    stroke: none;
+.map-edge.firewall-rule.one-way .map-edge-line,
+.swatch-firewall.one-way {
+    stroke-dasharray: 6 4;
+}
+
+.firewall-tag {
+    fill: #14324a;
+    stroke: #4fa3e0;
+    stroke-width: 1;
+}
+
+.firewall-tag-text {
+    fill: #c9e2f7;
+    font-size: 10px;
+    font-weight: 600;
+    text-anchor: middle;
 }
 
 .firewall-arrow.allow {
