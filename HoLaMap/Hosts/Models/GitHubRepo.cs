@@ -19,5 +19,10 @@ namespace HoLaMap.Hosts.Models
         /// Gets or sets the units its workflows start, stop or restart, without the .service suffix.
         /// </summary>
         public List<string> Units { get; set; } = [];
+
+        /// <summary>
+        /// Gets or sets the units its workflows start or stop on other hosts over SSH.
+        /// </summary>
+        public List<GitHubRemoteUnit> Remote { get; set; } = [];
     }
 }

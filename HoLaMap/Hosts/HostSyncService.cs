@@ -228,7 +228,8 @@ namespace HoLaMap.Hosts
         }
 
         /// <summary>
-        /// Links a host's services to the GitHub repos they're deployed from and the runners that deploy them. A repo is matched to the services its workflows start or restart, or failing that to a service with its name. Services no longer matched are unlinked.
+        /// Links services to the GitHub repos they're deployed from and the runners on this host that deploy them. A repo is matched to the services its workflows start or restart, or failing that to a service with its name,
+        /// and to services on other hosts its workflows start or restart over SSH, found by the SSH target's name or address. Services no longer matched are unlinked.
         /// </summary>
         /// <param name="host">The host's device name or MAC address.</param>
         /// <param name="report">The host's runners and their repos.</param>
@@ -243,14 +244,27 @@ namespace HoLaMap.Hosts
             {
                 return null;
             }
+            List<Device> others = await context.Devices.Include(item => item.Services).Where(item => item.Id != device.Id).ToListAsync(cancellationToken);
             HashSet<int> linked = [];
+            HashSet<int> deployers = [];
             foreach (GitHubRunner runner in report.Runners)
             {
                 Service? deployer = device.Services.FirstOrDefault(service => service.Name.Equals(runner.Service, StringComparison.OrdinalIgnoreCase));
+                if (deployer != null)
+                {
+                    deployers.Add(deployer.Id);
+                }
                 foreach (GitHubRepo repo in runner.Repos)
                 {
-                    List<string> names = repo.Units.Count > 0 ? repo.Units : [repo.Name];
-                    foreach (Service service in device.Services.Where(service => names.Contains(service.Name, StringComparer.OrdinalIgnoreCase)))
+                    // Only fall back to the repo's name when it deploys nothing anywhere, so a repo deployed to another host doesn't also claim a same-named service here.
+                    List<string> names = repo.Units.Count > 0 || repo.Remote.Count > 0 ? repo.Units : [repo.Name];
+                    List<Service> targets = [.. device.Services.Where(service => names.Contains(service.Name, StringComparer.OrdinalIgnoreCase))];
+                    foreach (GitHubRemoteUnit unit in repo.Remote)
+                    {
+                        Device? host = others.FirstOrDefault(other => IsHost(other, unit.Host) || IsHost(other, unit.HostName));
+                        targets.AddRange(host?.Services.Where(service => service.Name.Equals(unit.Unit, StringComparison.OrdinalIgnoreCase)) ?? []);
+                    }
+                    foreach (Service service in targets)
                     {
                         service.Repository = repo.Url;
                         service.DeployedById = deployer?.Id;
@@ -258,13 +272,25 @@ namespace HoLaMap.Hosts
                     }
                 }
             }
-            foreach (Service service in device.Services.Where(service => !linked.Contains(service.Id)))
+            // This host's services, and services elsewhere its runners deployed last time, are unlinked when nothing matches them now.
+            foreach (Service service in device.Services.Concat(others.SelectMany(other => other.Services).Where(service => service.DeployedById != null && deployers.Contains(service.DeployedById.Value))).Where(service => !linked.Contains(service.Id)))
             {
                 service.Repository = null;
                 service.DeployedById = null;
             }
             await context.SaveChangesAsync(cancellationToken);
             return linked.Count;
+        }
+
+        /// <summary>
+        /// Gets whether an SSH target names a device: its name, the first part of a host name like jorah.lan, or its IP.
+        /// </summary>
+        /// <param name="device">The device.</param>
+        /// <param name="target">The SSH target or the host name it resolves to.</param>
+        /// <returns>True if the target is the device.</returns>
+        private static bool IsHost(Device device, string target)
+        {
+            return target.Length > 0 && (device.Name.Equals(target, StringComparison.OrdinalIgnoreCase) || device.Name.Equals(target.Split('.')[0], StringComparison.OrdinalIgnoreCase) || device.Ip == target);
         }
 
         /// <summary>
