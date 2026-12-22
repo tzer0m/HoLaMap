@@ -261,8 +261,8 @@ namespace HoLaMap.Hosts
                     List<Service> targets = [.. device.Services.Where(service => names.Contains(service.Name, StringComparer.OrdinalIgnoreCase))];
                     foreach (GitHubRemoteUnit unit in repo.Remote)
                     {
-                        Device? host = others.FirstOrDefault(other => IsHost(other, unit.Host) || IsHost(other, unit.HostName));
-                        targets.AddRange(host?.Services.Where(service => service.Name.Equals(unit.Unit, StringComparison.OrdinalIgnoreCase)) ?? []);
+                        Device? remote = others.FirstOrDefault(other => IsHost(other, unit.Host) || IsHost(other, unit.HostName));
+                        targets.AddRange(remote?.Services.Where(service => service.Name.Equals(unit.Unit, StringComparison.OrdinalIgnoreCase)) ?? []);
                     }
                     foreach (Service service in targets)
                     {
