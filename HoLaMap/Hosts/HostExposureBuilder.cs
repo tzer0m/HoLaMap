@@ -115,14 +115,15 @@ namespace HoLaMap.Hosts
         private static bool IsLoopback(string address) => address.StartsWith("127.", StringComparison.Ordinal) || address == "::1";
 
         /// <summary>
-        /// Gets whether a port is in the settings' ignored ports, by number or number/protocol, or held by an ignored process.
+        /// Gets whether a port is in the settings' ignored ports, by number or number/protocol, is held by an ignored process, by name or name/protocol, or is a temporary UDP port.
         /// </summary>
         /// <param name="port">The port.</param>
         /// <param name="options">The firewall settings.</param>
         /// <returns>True if it's left out.</returns>
         private static bool IsIgnored(HostPort port, FirewallOptions options)
         {
-            return options.IgnoredProcesses.Any(process => process.Equals(port.Process, StringComparison.OrdinalIgnoreCase)) || options.IgnoredPorts.Any(item => item == port.Port.ToString() || item.Equals($"{port.Port}/{port.Protocol}", StringComparison.OrdinalIgnoreCase));
+            bool temporary = options.IgnoreTemporaryUdp && port.Protocol == "udp" && port.Port is >= 32768 and <= 60999;
+            return temporary || options.IgnoredProcesses.Any(item => item.Equals(port.Process, StringComparison.OrdinalIgnoreCase) || item.Equals($"{port.Process}/{port.Protocol}", StringComparison.OrdinalIgnoreCase)) || options.IgnoredPorts.Any(item => item == port.Port.ToString() || item.Equals($"{port.Port}/{port.Protocol}", StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>

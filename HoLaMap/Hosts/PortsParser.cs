@@ -27,11 +27,12 @@ namespace HoLaMap.Hosts
                 {
                     continue;
                 }
-                // Addresses come as 0.0.0.0, [::], * or 127.0.0.53%lo, with the interface after the %.
-                string address = local[..colon].Trim('[', ']');
+                // Addresses come as 0.0.0.0, [::], * or 127.0.0.53%lo, with the interface after the %, which can follow the brackets, like [fd7a::1]%tailscale0.
+                string address = local[..colon];
                 int percent = address.IndexOf('%');
+                address = (percent >= 0 ? address[..percent] : address).Trim('[', ']');
                 Match process = Regex.Match(line, "\"([^\"]+)\",pid=");
-                ports.Add(new ListeningPort { Protocol = offset == 1 ? columns[0] : "tcp", Address = percent >= 0 ? address[..percent] : address, Port = port, Process = process.Success ? process.Groups[1].Value : string.Empty });
+                ports.Add(new ListeningPort { Protocol = offset == 1 ? columns[0] : "tcp", Address = address, Port = port, Process = process.Success ? process.Groups[1].Value : string.Empty });
             }
             return [.. ports.DistinctBy(item => (item.Protocol, item.Address, item.Port, item.Process))];
         }
